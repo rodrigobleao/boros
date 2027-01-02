@@ -7,8 +7,8 @@ import {
   type StreamId,
 } from "@boros/kernel";
 import type { StoredEvent } from "../ports.ts";
+import { type Days, nameFirstStreams, type SignalOfKind } from "../readings/signal.ts";
 import { medianOf } from "../shared/median.ts";
-import { type Days, nameFirstStreams, type SignalOfKind } from "./signal.ts";
 
 export const LEAST_COST_TOLD_MICRO_USD = MICRO_USD_PER_USD;
 export const TIMES_THE_USUAL_COST = 5;

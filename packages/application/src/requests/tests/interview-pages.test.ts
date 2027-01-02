@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_RESEARCH_QUOTE_CHARS } from "../../agent/research-answer.ts";
 import type { Fetch } from "../../agent/run-fetches.ts";
 import { MIN_QUOTE_CHARS } from "../../shared/text.ts";
 import {
@@ -11,7 +12,6 @@ import {
 import { zodSays } from "../../testing/zod-says.ts";
 import { InterviewAnswerSchema, MAX_QUOTE_CHARS } from "../interview-answer.ts";
 import { checkInterviewAnswer } from "../interview-checks.ts";
-import { MAX_RESEARCH_QUOTE_CHARS } from "../research-answer.ts";
 
 type GivenSource = GivenInterviewPoint["source"];
 

@@ -15,6 +15,7 @@ import { costShown, looksShown, shortened, tokensShown } from "../shared/format.
 import { describeRefusedMove } from "../updates/refused-update.ts";
 import { listLinesOfReadings } from "./summary-readings.ts";
 import { listLinesOfSignals } from "./summary-signals.ts";
+import { listLinesOfWeeks } from "./summary-weeks.ts";
 import { listLinesOfWaitsInSummary } from "./waiting-for-owner.ts";
 import { showWhyParked } from "./why-parked.ts";
 
@@ -119,6 +120,7 @@ export function summaryLines(found: WorkSummary): string[] {
     `summary of ${instant(since)} to ${instant(until)}`,
     ...section("waiting for you", "nothing", listLinesOfWaitsInSummary(found.waitingForOwner)),
     ...section("signals", "none", listLinesOfSignals(found)),
+    ...section("weekly readings", "none", listLinesOfWeeks(found.weeklyReadings)),
     ...section("daily readings", "none", listLinesOfReadings(found.readings)),
     ...section("reached the trunk", "nothing", merged),
     ...found.checksThatRefuseTheTrunk.map(describeRedTrunkToOwner),

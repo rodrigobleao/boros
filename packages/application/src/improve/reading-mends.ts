@@ -1,6 +1,6 @@
 import { MS_PER_DAY } from "@boros/kernel";
 import type { StoredEvent } from "../ports.ts";
-import type { Days } from "../reports/signal.ts";
+import type { Days } from "../readings/signal.ts";
 import { listStreamsHeardOf, type StreamsTold, tellStreamsUnderHeading } from "../rounds/streams-told.ts";
 
 export const DAYS_LOOKED_AT_BEFORE = 2;

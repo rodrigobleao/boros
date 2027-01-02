@@ -8,10 +8,13 @@ import {
   type HearAnsweredLook,
   type JobsOfCommit,
   type RemoteChecks,
+  type ScheduleAskedAbout,
+  type ScheduledCheck,
   type TrunkJudgement,
 } from "../gates/remote-checks.ts";
 import { tellUnnoticedChanges } from "../gates/unnoticed-changes.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import { type RanOnSchedule, tellScheduledChecks } from "./scheduled-checks.ts";
 import { type ListedJob, runStuckJobsAgain } from "./stuck-jobs-run-again.ts";
 
 export type RanCheck =
@@ -143,6 +146,7 @@ export class FakeChecks implements RemoteChecks {
   readonly judged: CommitId[] = [];
   /** What the checks say of each commit they were not told the checks of. They pass unless a test says otherwise. */
   onChecks: (commit: CommitId) => GateOutcome = () => ({ kind: "passed" });
+  readonly scheduled: RanOnSchedule[] = [];
   earlierRunOfTrunk: (commit: CommitId) => Place | undefined = () => undefined;
   readonly askedForJobs: CommitId[] = [];
   onJobs: (commit: CommitId) => JobsOfCommit | undefined = () => undefined;
@@ -243,6 +247,10 @@ export class FakeChecks implements RemoteChecks {
     if (this.toHold === 0) return undefined;
     this.toHold -= 1;
     return new Promise<void>((answer) => this.held.push(answer));
+  }
+
+  async listScheduledChecks(_project: ProjectConfig, asked: ScheduleAskedAbout): Promise<ScheduledCheck[]> {
+    return tellScheduledChecks(this.scheduled, asked);
   }
 
   async judgeTrunk(

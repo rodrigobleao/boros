@@ -21,6 +21,13 @@ async function kindsUnderWay(...work: Work[]) {
 }
 
 describe("a reading of a project that is under way", () => {
+  it("keeps the issues waiting when it is the weekly one, as the daily one does", async () => {
+    expect(await kindsUnderWay(workOf("propose-week-1766818800000-1"))).toEqual({
+      daily: true,
+      issues: false,
+    });
+  });
+
   it("is told by the name of its run, of the daily reading and of the one of its issues apart", async () => {
     expect(await kindsUnderWay()).toEqual({ daily: false, issues: false });
     expect(await kindsUnderWay(workOf("propose-1766818800000-1"))).toEqual({ daily: true, issues: false });

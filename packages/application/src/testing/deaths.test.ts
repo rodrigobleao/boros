@@ -177,6 +177,7 @@ describe("a process that dies at a call to the outside world", () => {
         judge: app.checks.judge,
         judgeTrunk: app.checks.judgeTrunk,
         readJobsOfCommit: app.checks.readJobsOfCommit,
+        listScheduledChecks: app.checks.listScheduledChecks,
         forget: async (what: string) => sent.push(`forgot ${what}`),
       },
       mail: { send: async (what: string) => sent.push(`sent ${what}`) },

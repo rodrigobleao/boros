@@ -11,9 +11,16 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import type { RunEnding } from "../agent/run-contract.ts";
+import { type Reading, ReadingSchema } from "../readings/reading.ts";
+import {
+  ResearchOfWeekSchema,
+  showWeeksOfLooks,
+  type WeekReading,
+  WeekReadingSchema,
+  type WeekShown,
+} from "../readings/week-reading.ts";
 import type { InterviewRunEntry } from "../requests/interview-home.ts";
 import { IssuesReadingSchema } from "./issue-answer.ts";
-import { type Reading, ReadingSchema } from "./reading.ts";
 
 const EndingOfLookSchema = z.enum(["answered", "failed", "postponed"]);
 
@@ -50,6 +57,8 @@ export const LookSchema = z
     opened: z.array(StreamIdSchema).readonly(),
     reading: ReadingSchema.optional(),
     issues: IssuesReadingSchema.optional().catch(undefined),
+    week: WeekReadingSchema.optional().catch(undefined),
+    research: ResearchOfWeekSchema.optional().catch(undefined),
   })
   .readonly();
 export type Look = z.infer<typeof LookSchema>;
@@ -74,9 +83,23 @@ export function listReadingsOfLooks(looks: readonly Look[]): Reading[] {
   return looks.flatMap(({ reading }) => reading ?? []);
 }
 
-function hasAskedAnAgent({ reading, issues }: Look): boolean {
+export function listWeekReadingsOfLooks(looks: readonly Look[]): WeekReading[] {
+  return looks.flatMap(({ week }) => week ?? []);
+}
+
+export function showReadingsOfLooks(
+  looks: readonly Look[],
+  isShown: (look: Look) => boolean,
+): { readonly weeklyReadings: WeekShown[]; readonly readings: Reading[] } {
+  return {
+    weeklyReadings: showWeeksOfLooks(looks, isShown),
+    readings: listReadingsOfLooks(looks.filter(isShown)),
+  };
+}
+
+function hasAskedAnAgent({ reading, issues, week }: Look): boolean {
   if (issues?.kind === "asked" || issues?.kind === "unchanged" || issues?.kind === "closed") return false;
-  return reading?.kind !== "quiet";
+  return reading?.kind !== "quiet" && week?.kind !== "quiet";
 }
 
 /** The looks counted, of the ones that `inPeriod` takes. */

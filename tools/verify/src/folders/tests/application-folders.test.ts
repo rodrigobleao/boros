@@ -5,10 +5,12 @@ import { withTypeScriptParser } from "../../typescript-parser.ts";
 import { applicationFolderFindings } from "../application-folders.ts";
 
 const ROWS_FROM_THE_TOP = [
+  ["weekly"],
   ["improve", "issues"],
   ["service"],
   ["notifications", "recovery", "rounds"],
   ["planning", "queue", "reports", "review", "runs"],
+  ["readings"],
   ["gates"],
   ["sending"],
   ["briefs", "installation", "merge", "requests"],
@@ -33,11 +35,9 @@ function findingsOfRepository(textOfEachPath: Tree) {
 }
 
 function findingsOfTree(textOfEachFile: Tree) {
-  return findingsOfRepository(
-    Object.fromEntries(
-      Object.entries(textOfEachFile).map(([name, text]) => [`packages/application/src/${name}`, text]),
-    ),
-  );
+  const texts = Object.entries(textOfEachFile);
+  const inFolder = texts.map(([name, text]) => [`packages/application/src/${name}`, text]);
+  return findingsOfRepository(Object.fromEntries(inFolder));
 }
 
 const placesFoundIn = (textOfEachFile: Tree) => findingsOfTree(textOfEachFile).map(({ where }) => where);
@@ -191,8 +191,8 @@ describe("the order of the folders", () => {
   it.each(["../index.ts", "../scenarios/night.ts", "../testing/world.ts", "../pricing/price.ts"])(
     "refuses in the topmost folder an import of %s, which has no place in the order",
     (specifier) => {
-      expect(placesFoundIn({ "improve/propose.ts": importing(specifier) })).toEqual([
-        "packages/application/src/improve/propose.ts:1",
+      expect(placesFoundIn({ "weekly/week.ts": importing(specifier) })).toEqual([
+        "packages/application/src/weekly/week.ts:1",
       ]);
     },
   );

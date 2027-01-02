@@ -10,10 +10,12 @@ const APPLICATION_IN_FOLDERS: PackageInFolders = {
   name: "the application",
   source: "packages/application/src/",
   rowsOfFoldersFromTheTop: [
+    ["weekly"],
     ["improve", "issues"],
     ["service"],
     ["notifications", "recovery", "rounds"],
     ["planning", "queue", "reports", "review", "runs"],
+    ["readings"],
     ["gates"],
     ["sending"],
     ["briefs", "installation", "merge", "requests"],

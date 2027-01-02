@@ -53,18 +53,19 @@ function parseSummaryWithSignals(signals: unknown[], signalsLeftOut: unknown[] =
 
 function showSectionOfSignals(signals: unknown[], signalsLeftOut: unknown[] = []): string[] {
   const lines = summaryLines(parseSummaryWithSignals(signals, signalsLeftOut));
-  return lines.slice(2, lines.indexOf("daily readings: none"));
+  return lines.slice(2, lines.indexOf("weekly readings: none"));
 }
 
 describe("the signals of a summary, as a person reads them", () => {
   it("come right after what waits for the owner, one line for each, with the numbers first", () => {
-    expect(summaryLines(parseSummaryWithSignals([waited, parked, costly, refused])).slice(1, 8)).toEqual([
+    expect(summaryLines(parseSummaryWithSignals([waited, parked, costly, refused])).slice(1, 9)).toEqual([
       "waiting for you: nothing",
       "signals:",
       "  10.4 hours waited for a person, in 3 streams, parked as attempts_exhausted: The gate mutation shard 2 refused the whole change  (trunk-rehearsal, spend-analyst, remote-checks-once)",
       "  3 streams parked 4 times as effect_failed, with 14 other streams parked behind: The push was refused.  (books, maps, pens)",
       "  $12.50 in 2m 5s, $6.00 a minute where the usual is $0.25: a session that ended at 2026-12-21T00:00:03.000Z  (books)",
       "  6 streams refused by gates that named one test file: packages/shop/src/books.test.ts  (a, b, c, d, e and 1 more)",
+      "weekly readings: none",
       "daily readings: none",
     ]);
   });

@@ -1,7 +1,7 @@
 import type { StreamId } from "@boros/kernel";
 import { clipTo, cutAgentWordsWithoutKeys } from "../agent/ask-runtime.ts";
-import type { FindingOfReading, Mended, ProposalOfFinding } from "../reports/reading.ts";
-import type { Signal } from "../reports/signal.ts";
+import type { FindingOfReading, Mended, ProposalOfFinding } from "../readings/reading.ts";
+import type { Signal } from "../readings/signal.ts";
 import { MIN_QUOTE_CHARS, oneLine } from "../shared/text.ts";
 import {
   type FindingAnswer,
@@ -16,11 +16,12 @@ export const MAX_TEXT_OF_FINDING_CHARS = 1_000;
 export const MAX_COMMIT_NAMED_CHARS = 64;
 const MAX_FINDING_NAMED_CHARS = 120;
 
-export type ToldToReader = {
-  readonly signals: NumberedSignals;
+export type StreamsToldToReader = {
   readonly histories: readonly HistoryTold[];
   readonly lately: readonly StreamId[];
 };
+
+export type ToldToReader = StreamsToldToReader & { readonly signals: NumberedSignals };
 
 export type JudgedAnswer = {
   readonly findings: FindingOfReading[];
@@ -28,9 +29,12 @@ export type JudgedAnswer = {
   readonly problems: string[];
 };
 
-type Judgement =
-  | { readonly kind: "holds"; readonly finding: FindingOfReading }
-  | { readonly kind: "dropped"; readonly why: string };
+export type Judgement<Finding> =
+  { readonly kind: "holds"; readonly finding: Finding } | { readonly kind: "dropped"; readonly why: string };
+
+export type WordsOfFinding = Omit<FindingOfReading, "signals">;
+
+type StreamsOfFinding = { readonly streams: readonly StreamId[]; readonly calledInRefusal: string };
 
 const cutTextOfFinding = (text: string): string => cutAgentWordsWithoutKeys(text, MAX_TEXT_OF_FINDING_CHARS);
 
@@ -41,14 +45,14 @@ function pickSignals(signals: NumberedSignals, numbers: readonly string[]): Sign
 function whyQuoteDoesNotCount(
   quoted: string,
   histories: readonly HistoryTold[],
-  streams: readonly StreamId[],
+  { streams, calledInRefusal }: StreamsOfFinding,
 ): string | undefined {
   const quote = oneLine(quoted);
   if (quote.length < MIN_QUOTE_CHARS) return `its quote is shorter than ${MIN_QUOTE_CHARS} characters`;
   const isThere = histories.some(
     ({ stream, text }) => streams.includes(stream) && oneLine(text).includes(quote),
   );
-  return isThere ? undefined : "its quote is not in the history of a stream that its signals name";
+  return isThere ? undefined : `its quote is not in the history of ${calledInRefusal}`;
 }
 
 function keepMendThatIsThere(mended: MendedAnswer, lately: readonly StreamId[]): Mended {
@@ -73,16 +77,16 @@ function keepProposalOfUnmended(
   return { proposal: { change: cutTextOfFinding(change), size, number: cutTextOfFinding(number) } };
 }
 
-function judgeFinding(answer: FindingAnswer, { signals, histories, lately }: ToldToReader): Judgement {
-  const restsOn = pickSignals(signals, answer.signals);
-  if (restsOn.length === 0) return { kind: "dropped", why: "it names no signal that was told" };
-  const streams = [...new Set(restsOn.flatMap((signal) => signal.streams.named))];
-  const why = whyQuoteDoesNotCount(answer.quote, histories, streams);
+export function judgeWordsOfFinding(
+  answer: Omit<FindingAnswer, "signals">,
+  restsOn: StreamsOfFinding,
+  { histories, lately }: StreamsToldToReader,
+): Judgement<WordsOfFinding> {
+  const why = whyQuoteDoesNotCount(answer.quote, histories, restsOn);
   if (why !== undefined) return { kind: "dropped", why };
   const mended = keepMendThatIsThere(answer.mended, lately);
-  const finding: FindingOfReading = {
-    streams,
-    signals: restsOn,
+  const finding: WordsOfFinding = {
+    streams: [...restsOn.streams],
     happened: cutTextOfFinding(answer.happened),
     quote: cutTextOfFinding(answer.quote),
     cause: cutTextOfFinding(answer.cause),
@@ -95,24 +99,44 @@ function judgeFinding(answer: FindingAnswer, { signals, histories, lately }: Tol
   return { kind: "holds", finding };
 }
 
-export function judgeReadingAnswer(answer: ReadingAnswer, told: ToldToReader): JudgedAnswer {
-  const findings: FindingOfReading[] = [];
+function judgeFindingOfSignals(answer: FindingAnswer, told: ToldToReader): Judgement<FindingOfReading> {
+  const signals = pickSignals(told.signals, answer.signals);
+  if (signals.length === 0) return { kind: "dropped", why: "it names no signal that was told" };
+  const streams = [...new Set(signals.flatMap((signal) => signal.streams.named))];
+  const restsOn = { streams, calledInRefusal: "a stream that its signals name" };
+  const judgement = judgeWordsOfFinding(answer, restsOn, told);
+  if (judgement.kind === "dropped") return judgement;
+  return { kind: "holds", finding: { ...judgement.finding, signals } };
+}
+
+export function keepFindingsThatHold<Answer extends Pick<FindingAnswer, "happened">, Finding>(
+  answers: readonly Answer[],
+  judgeFinding: (answer: Answer) => Judgement<Finding>,
+  mostFindings: number,
+): { readonly findings: Finding[]; readonly problems: string[] } {
+  const findings: Finding[] = [];
   const problems: string[] = [];
-  for (const each of answer.findings) {
+  for (const each of answers) {
     const said = JSON.stringify(clipTo(oneLine(each.happened), MAX_FINDING_NAMED_CHARS));
-    const judgement = judgeFinding(each, told);
+    const judgement = judgeFinding(each);
     switch (judgement.kind) {
       case "dropped":
         problems.push(`The finding ${said} was dropped: ${judgement.why}.`);
         break;
       case "holds":
-        if (findings.length < MAX_FINDINGS_OF_READING) findings.push(judgement.finding);
-        else
-          problems.push(
-            `The finding ${said} was left out: a reading keeps ${MAX_FINDINGS_OF_READING} at most.`,
-          );
+        if (findings.length < mostFindings) findings.push(judgement.finding);
+        else problems.push(`The finding ${said} was left out: a reading keeps ${mostFindings} at most.`);
         break;
     }
   }
-  return { findings, unexplained: pickSignals(told.signals, answer.unexplained), problems };
+  return { findings, problems };
+}
+
+export function judgeReadingAnswer(answer: ReadingAnswer, told: ToldToReader): JudgedAnswer {
+  const kept = keepFindingsThatHold(
+    answer.findings,
+    (finding) => judgeFindingOfSignals(finding, told),
+    MAX_FINDINGS_OF_READING,
+  );
+  return { ...kept, unexplained: pickSignals(told.signals, answer.unexplained) };
 }

@@ -1,12 +1,12 @@
 import { evenOutIdsAndNumbers, type Instant, type ParkReason, type StreamId } from "@boros/kernel";
 import { clipTo } from "../agent/ask-runtime.ts";
 import type { StoredEvent } from "../ports.ts";
+import { type Days, nameFirstStreams, type SignalOfKind } from "../readings/signal.ts";
 import { oneLine } from "../shared/text.ts";
-import { type Days, nameFirstStreams, type SignalOfKind } from "./signal.ts";
 
 export const MAX_CAUSE_CHARS = 200;
 
-const REASONS_NOBODY_WAITED_OVER: ReadonlySet<ParkReason> = new Set(["after_ended", "cancelled"]);
+export const REASONS_NOBODY_WAITED_OVER: ReadonlySet<ParkReason> = new Set(["after_ended", "cancelled"]);
 
 const REASONS_THAT_ARE_NO_TROUBLE: ReadonlySet<ParkReason> = new Set([
   ...REASONS_NOBODY_WAITED_OVER,

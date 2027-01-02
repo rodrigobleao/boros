@@ -1,4 +1,4 @@
-import { MS_PER_MINUTE, MS_PER_SECOND } from "@boros/kernel";
+import { InstantSchema, MS_PER_MINUTE, MS_PER_SECOND } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { Closing, giveUpLongWaitsOnClosing } from "../agent/closing.ts";
 import { endSilenceOnceForgeAnswers } from "../notifications/silent-forge.ts";
@@ -160,6 +160,19 @@ describe("the checks as an effect that met a silence asks them", () => {
       tellOneJobWaitsBehindRunning(app.world.trunk),
     );
     expect(checks.askedForJobs).toEqual([app.world.trunk]);
+  });
+
+  it("still list the checks that ran on a schedule", async () => {
+    const { app, checks, project } = shopAtSilentForge();
+    checks.fallSilentAt("work");
+    await plan(app, stream, oneStep);
+    await runUntilIdle(app);
+    const asking = endSilenceOnceForgeAnswers(app, await readOnlyPendingEffect(app));
+    checks.scheduled.push({ name: "nightly", startedAt: 5, kind: "refused" });
+    const week = { names: ["nightly"], since: InstantSchema.parse(0), until: InstantSchema.parse(9) };
+    expect(await asking.checks.listScheduledChecks(project, week)).toEqual([
+      { kind: "refused", name: "nightly" },
+    ]);
   });
 });
 

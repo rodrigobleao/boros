@@ -25,6 +25,7 @@ describeRemoteChecks("the checks in memory", () => {
     commit: commitWith,
     earlierRun,
     trunkThatRan: commitWith,
+    ranOnSchedule: (runs) => void checks.scheduled.push(...runs),
     trunkThatStood: (ran) => {
       const commit = commitWith(ran);
       stood.add(commit);

@@ -126,6 +126,12 @@ export function interviewAnswerEntry(changed: Partial<InterviewAnswerEntry> = {}
           address: "https://example.com/days",
           quote: "pick any two days of the year",
         },
+        {
+          claim: "A shop sends its orders as a file",
+          address: "https://example.com/orders",
+          quote: "download every order as a file",
+          question: 1,
+        },
       ],
     },
     ...changed,

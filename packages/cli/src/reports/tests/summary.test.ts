@@ -74,6 +74,7 @@ describe("a summary, as a person reads it", () => {
       "summary of 2026-12-21T00:00:00.000Z to 2026-12-22T00:00:00.000Z",
       "waiting for you: nothing",
       "signals: none",
+      "weekly readings: none",
       "daily readings: none",
       "reached the trunk:",
       "  books (Add books)  commit aaaaaaaaaa, trunk not read after it",
@@ -130,7 +131,7 @@ describe("a summary, as a person reads it", () => {
       checksThatChangedTheirMind: [],
       consumed: { usage, sessions: 1 },
     });
-    return summaryLines(found)[6];
+    return summaryLines(found)[7];
   }
 
   it("says on one line why a stream stopped, when what its gate printed spans several", () => {
@@ -172,7 +173,7 @@ describe("a summary, as a person reads it", () => {
       checksThatChangedTheirMind: [],
       consumed: { usage, sessions: 0 },
     });
-    expect(summaryLines(found).slice(4, 7)).toEqual([
+    expect(summaryLines(found).slice(5, 8)).toEqual([
       "reached the trunk:",
       "  books  commit aaaaaaaaaa, trunk red after it, gate verify one stopped: x",
       "stopped: nothing",
@@ -192,7 +193,7 @@ describe("a summary, as a person reads it", () => {
       checksThatChangedTheirMind: [],
       consumed: { usage, sessions: 0 },
     });
-    expect(summaryLines(found).slice(4, 7)).toEqual([
+    expect(summaryLines(found).slice(5, 8)).toEqual([
       "reached the trunk:",
       "  books (Add books)  commit aaaaaaaaaa, trunk not read after it: the request already held, nothing was changed",
       "  maps  commit aaaaaaaaaa, trunk not read after it",
@@ -219,7 +220,7 @@ describe("a summary, as a person reads it", () => {
       checksThatChangedTheirMind: [],
       consumed: { usage, sessions: 0 },
     });
-    expect(summaryLines(found).slice(4, 8)).toEqual([
+    expect(summaryLines(found).slice(5, 9)).toEqual([
       "reached the trunk:",
       "  books  commit aaaaaaaaaa, trunk red after it, gate verify",
       "  maps  commit aaaaaaaaaa, trunk green after it",
@@ -243,21 +244,21 @@ describe("a summary, as a person reads it", () => {
         }),
       );
     expect(eighty).toHaveLength(80);
-    expect(asked("Sell books in the shop. A page lists them. Nothing else.")[5]).toBe(
+    expect(asked("Sell books in the shop. A page lists them. Nothing else.")[6]).toBe(
       "  books (Sell books in the shop.)  commit aaaaaaaaaa, trunk not read after it",
     );
-    expect(asked(eighty)[5]).toBe(`  books (${eighty})  commit aaaaaaaaaa, trunk not read after it`);
-    expect(asked(`${eighty}x and more words after it`)[5]).toBe(
+    expect(asked(eighty)[6]).toBe(`  books (${eighty})  commit aaaaaaaaaa, trunk not read after it`);
+    expect(asked(`${eighty}x and more words after it`)[6]).toBe(
       `  books (${eighty}...)  commit aaaaaaaaaa, trunk not read after it`,
     );
-    expect(asked("  Version 1.5 of the page, then the rest. More.  ")[5]).toBe(
+    expect(asked("  Version 1.5 of the page, then the rest. More.  ")[6]).toBe(
       "  books (Version 1.5 of the page, then the rest.)  commit aaaaaaaaaa, trunk not read after it",
     );
     // What was asked with a title, as in an issue, is shown by its title.
-    expect(asked("Sell books\n\nA model for a book. A page that lists them.")[5]).toBe(
+    expect(asked("Sell books\n\nA model for a book. A page that lists them.")[6]).toBe(
       "  books (Sell books)  commit aaaaaaaaaa, trunk not read after it",
     );
-    expect(asked("\nSell books\r\nA model for a book.")[5]).toBe(
+    expect(asked("\nSell books\r\nA model for a book.")[6]).toBe(
       "  books (Sell books)  commit aaaaaaaaaa, trunk not read after it",
     );
     // A change that was never assessed has no commit and no tier to show, and is let in as whatever its stream keeps.
@@ -279,6 +280,7 @@ describe("a summary, as a person reads it", () => {
       "summary of 2026-12-21T00:00:00.000Z to 2026-12-22T00:00:00.000Z",
       "waiting for you: nothing",
       "signals: none",
+      "weekly readings: none",
       "daily readings: none",
       "reached the trunk: nothing",
       "stopped: nothing",

@@ -1,5 +1,5 @@
 import type { StoredEvent } from "../ports.ts";
-import type { Days, Signal, SignalsLeftOut } from "./signal.ts";
+import type { Days, Signal, SignalsLeftOut } from "../readings/signal.ts";
 import { findCostlySessions } from "./signals-of-costs.ts";
 import { findCausesOfParks, findWaitsForPerson } from "./signals-of-parks.ts";
 import { findRefusedTestFiles } from "./signals-of-test-files.ts";

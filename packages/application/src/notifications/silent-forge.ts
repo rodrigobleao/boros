@@ -67,6 +67,7 @@ export function endSilenceOnceForgeAnswers(app: Application, pending: PendingEff
       judgeTrunk: (project, commit, isGivenUp) =>
         checks.judgeTrunk(project, commit, isGivenUp, hearAnsweredLook),
       readJobsOfCommit: (project, commit) => checks.readJobsOfCommit(project, commit),
+      listScheduledChecks: (project, asked) => checks.listScheduledChecks(project, asked),
     },
   };
 }

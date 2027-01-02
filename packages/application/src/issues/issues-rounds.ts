@@ -1,10 +1,11 @@
-import { ID_MAX_CHARS, type Instant, MS_PER_DAY, StreamIdSchema } from "@boros/kernel";
-import { isProposing, PROPOSING } from "../agent/work.ts";
+import { ID_MAX_CHARS, type Instant, MS_PER_DAY } from "@boros/kernel";
+import { PROPOSING } from "../agent/work.ts";
 import type { Application } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import type { IssuesAsked, IssuesReading } from "../reports/issue-answer.ts";
 import type { Look } from "../reports/look.ts";
 import type { AnswerOfIssue, AnswersOfIssues } from "../reports/newest-answers-of-issues.ts";
+import { isRunOfRound, listReadingsUnderWay } from "../rounds/rounds-of-asking.ts";
 
 export type IssuesPutOff = Extract<IssuesReading, { readonly kind: "put_off" }>;
 
@@ -27,14 +28,6 @@ export function nameRecordOfIssuesClosed(
 
 export function isRunOfIssues(run: string): boolean {
   return run.startsWith(`${PROPOSING}${ROUND_OF_ISSUES}`);
-}
-
-async function listReadingsUnderWay(
-  app: Pick<Application, "underWay">,
-  { id }: ProjectConfig,
-): Promise<string[]> {
-  const runs = await app.underWay.listRunsUnderWayOfStream(StreamIdSchema.parse(id));
-  return runs.filter(isProposing).map((run) => run.id);
 }
 
 export async function isReadingOfIssuesUnderWay(
@@ -66,7 +59,7 @@ function isEndOfRound({ run, ending, issues }: Look, round: string): boolean {
   if (issues?.kind === "read" || issues?.kind === "put_off") return issues.round === round;
   if (issues !== undefined) return false;
   // why: a newer boros may have written what this one cannot read, and the round would never end; held by "ends a round whose answer a newer boros wrote in a form of its own, and reads its issues again"
-  return ending === "answered" && run.startsWith(`${PROPOSING}${round}-`);
+  return ending === "answered" && isRunOfRound(run, round);
 }
 
 export function findRoundUnderWay(looks: readonly Look[]): IssuesAsked | undefined {

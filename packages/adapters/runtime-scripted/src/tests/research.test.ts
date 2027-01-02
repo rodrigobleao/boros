@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_FETCHED_TEXT_CHARS, MAX_FETCHES } from "@boros/application";
 import { runRequest } from "@boros/application/testing";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { RESEARCH_VARIABLE } from "../research.ts";
 import { ScriptedRuntime } from "../scripted-runtime.ts";
 
 const outside = mkdtempSync(join(tmpdir(), "boros-research-"));
@@ -18,7 +19,7 @@ function researched(instructions: string) {
 
 const refused = {
   kind: "failed",
-  why: "The scripted runtime researches only with instructions written in JSON that hold, under `answer`, the answer and, under `fetched`, the pages the run fetched.",
+  why: "The scripted runtime researches only with a script written in JSON, in its instructions or in the variable BOROS_SCRIPTED_RESEARCH of the machine, that holds, under `answer`, the answer and, under `fetched`, the pages the run fetched.",
 };
 
 describe("a research run of the scripted runtime", () => {
@@ -49,6 +50,22 @@ describe("a research run of the scripted runtime", () => {
       text: "w".repeat(MAX_FETCHED_TEXT_CHARS),
     });
     expect(report.fetched?.at(-1)).toMatchObject({ address: `https://example.com/${MAX_FETCHES - 1}` });
+  });
+
+  it("follows the script of the machine when its instructions are questions, and its own when they are a script", async () => {
+    const page = { status: "answered", address: "https://example.com/", text: "Books sell." };
+    vi.stubEnv(RESEARCH_VARIABLE, JSON.stringify({ answer: { findings: [] }, fetched: [page] }));
+    const asked = await researched("1. How do others sell books?");
+    expect(asked).toMatchObject({ ending: { kind: "answered", answer: { findings: [] } }, fetched: [page] });
+    const own = await researched(JSON.stringify({ answer: { own: true }, fetched: [] }));
+    expect(own).toMatchObject({ ending: { kind: "answered", answer: { own: true } }, fetched: [] });
+    vi.unstubAllEnvs();
+  });
+
+  it("answers with no script in its instructions and none on the machine that it has none", async () => {
+    vi.stubEnv(RESEARCH_VARIABLE, undefined);
+    expect((await researched("1. How do others sell books?")).ending).toEqual(refused);
+    vi.unstubAllEnvs();
   });
 
   it.each([

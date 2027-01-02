@@ -15,7 +15,7 @@ import type { ProjectConfig } from "../project/project.ts";
 import { isQueueStopStanding, type QueueStop } from "../queue/queue-stop.ts";
 import type { Look } from "../reports/look.ts";
 import { listNewestAnswersOfIssues } from "../reports/newest-answers-of-issues.ts";
-import type { WaitingForOwner } from "../reports/signal.ts";
+import type { WaitingForOwner } from "../reports/waiting-for-owner.ts";
 
 export type WaitingInProject = {
   readonly project: ProjectConfig["id"];

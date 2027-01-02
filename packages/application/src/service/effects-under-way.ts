@@ -48,6 +48,7 @@ export class EffectsUnderWay {
         judge: (...question) => watchUntilAnswered(() => checks.judge(...question)),
         judgeTrunk: (...question) => watchUntilAnswered(() => checks.judgeTrunk(...question)),
         readJobsOfCommit: (...question) => checks.readJobsOfCommit(...question),
+        listScheduledChecks: (...question) => checks.listScheduledChecks(...question),
       },
     };
   }

@@ -114,6 +114,8 @@ describe("a look at the files of boros itself", () => {
       "the skill diagnose",
       "the skill interview",
       "the skill issues",
+      "the skill week",
+      "the skill research",
       "the entry of a run",
     ]);
   });

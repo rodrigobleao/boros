@@ -1,6 +1,6 @@
 import { InstantSchema, MS_PER_DAY } from "@boros/kernel";
 import type { StoredEvent } from "../ports.ts";
-import type { Signal } from "../reports/signal.ts";
+import type { Signal } from "../readings/signal.ts";
 import { summaryOf, type WorkSummary } from "../reports/summary.ts";
 import { stored } from "./stored.ts";
 

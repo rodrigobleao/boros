@@ -1,6 +1,6 @@
 import type { StreamId } from "@boros/kernel";
 import type { StoredEvent } from "../ports.ts";
-import { type Days, nameFirstStreams, type SignalOfKind } from "./signal.ts";
+import { type Days, nameFirstStreams, type SignalOfKind } from "../readings/signal.ts";
 import { dropTestsLeftOutByMutation } from "./tests-left-out-by-mutation.ts";
 
 export const FEWEST_STREAMS_REFUSED = 3;

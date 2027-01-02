@@ -345,7 +345,14 @@ trunk in one session.
 - **A daily reading.** `"improve": { "at": "07:00", "zone": "America/New_York" }` has boros read, once a
   day at that hour, what went wrong in the project since the reading before. When something in it is new,
   an agent looks for the cause, and `boros summary` shows three findings at most, each with its quote.
-  boros opens nothing from them: the owner decides.
+  boros opens nothing from them: the owner decides. With `"weekly": { "day": "monday", "at": "09:00" }`
+  in it, an agent also reads the week once a week, on that day and at that hour of the same `zone`: `day`
+  is monday when left out, and `at` is the hour of the daily reading. It compares the streams of the week
+  with one another and with the weeks before. `boros summary` shows it before the daily ones, with five
+  findings at most. For two of them it may ask the web how others solve the same, in a question that
+  names nothing of the project, and what a page says is shown as that. `"checks": ["audit"]` beside `day`
+  names checks that GitHub runs on the trunk by a schedule: the reading says of each whether it passed,
+  refused or did not run. The token needs the right to read Actions for it.
 - **Work that boros asks of itself.** When one cause stops the queue of a project, boros asks one change
   of the project that says `selfUpdate`, with or without `improve`, so that what stopped it is mended.
   Such a change is always read by the reviewer, and one that touches what judges it enters only by its

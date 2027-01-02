@@ -5,12 +5,15 @@ import {
   type JobsOfCommit,
   type ProjectConfig,
   type RemoteChecks,
+  type ScheduleAskedAbout,
+  type ScheduledCheck,
   type TrunkJudgement,
 } from "@boros/application";
 import { type CommitId, type GateOutcome, MS_PER_SECOND } from "@boros/kernel";
 import { CALL_TIMEOUT_MS, CREDENTIAL_TIMEOUT_MS, GITHUB_API } from "../constants.ts";
 import type { Reach } from "../shared/rest.ts";
 import { tokenFrom } from "../shared/token.ts";
+import { answeringRunOfEachCheck, PASSING } from "./answering-runs.ts";
 import type { Run } from "./check-runs.ts";
 import {
   findAwaitedCheck,
@@ -43,19 +46,12 @@ import {
   whereOf,
 } from "./refusal-words.ts";
 import { askForRerunWithinReruns } from "./rerun.ts";
+import { fetchScheduledChecks } from "./scheduled-checks.ts";
 import { listRunsThatCount, runStuckJobAgain } from "./stuck-jobs.ts";
 import { type AnsweringChecks, fetchAnsweringChecks } from "./trunk-checks.ts";
 
 /** How often GitHub is asked whether the checks of a commit have ended. */
 const POLL_MS = 15 * MS_PER_SECOND;
-
-/** The ways a check ends that do not refuse the work. */
-const PASSING: ReadonlySet<string | null> = new Set(["success", "neutral", "skipped"]);
-
-const SKIPPED_RUN_WEIGHT = 0;
-const ENDED_RUN_WEIGHT = 1;
-const UNFINISHED_RUN_WEIGHT = 2;
-const REFUSING_RUN_WEIGHT = 3;
 
 export type GitHubChecksOptions = {
   /** Where the API of GitHub is. A test names a server of its own. */
@@ -69,24 +65,6 @@ export type GitHubChecksOptions = {
   readonly now?: () => number;
   readonly pause?: (ms: number) => Promise<unknown>;
 };
-
-function weightOfRun(run: Run): number {
-  if (run.status !== "completed") return UNFINISHED_RUN_WEIGHT;
-  if (run.conclusion === "skipped") return SKIPPED_RUN_WEIGHT;
-  return PASSING.has(run.conclusion) || NOT_JUDGED.has(run.conclusion)
-    ? ENDED_RUN_WEIGHT
-    : REFUSING_RUN_WEIGHT;
-}
-
-function answeringRunOfEachCheck(runs: readonly Run[]): Run[] {
-  const byName = new Map<string, Run>();
-  // GitHub numbers the runs as it makes them, so the one that comes last by number is the newest.
-  for (const run of [...runs].sort((one, other) => one.id - other.id)) {
-    const kept = byName.get(run.name);
-    if (!kept || weightOfRun(run) >= weightOfRun(kept)) byName.set(run.name, run);
-  }
-  return [...byName.values()].sort((one, other) => one.name.localeCompare(other.name));
-}
 
 function certainChecksFirst(runs: readonly Run[], certain: readonly string[]): Run[] {
   const isCertain = (run: Run) =>
@@ -126,6 +104,10 @@ type Look = MomentsOfJudgement & {
   readonly answering: AnsweringChecks;
   readonly stuckJobs: readonly string[] | undefined;
 };
+
+function branchOfTrunkAtRemote({ remote, trunk }: ProjectConfig): string {
+  return remote?.branch ?? trunk;
+}
 
 export class GitHubChecks implements RemoteChecks {
   private readonly api: string;
@@ -251,8 +233,16 @@ export class GitHubChecks implements RemoteChecks {
   }
 
   judgeTrunk(...asked: Parameters<RemoteChecks["judgeTrunk"]>): Promise<TrunkJudgement> {
-    const [{ remote, trunk }] = asked;
-    return this.judgeChecksOf(remote?.branch ?? trunk, asked);
+    return this.judgeChecksOf(branchOfTrunkAtRemote(asked[0]), asked);
+  }
+
+  async listScheduledChecks(project: ProjectConfig, asked: ScheduleAskedAbout): Promise<ScheduledCheck[]> {
+    const { repository } = findChecksNamedBy(project);
+    return fetchScheduledChecks(await this.reach(project), {
+      ...asked,
+      repository,
+      branch: branchOfTrunkAtRemote(project),
+    });
   }
 
   async readJobsOfCommit(project: ProjectConfig, commit: CommitId): Promise<JobsOfCommit> {

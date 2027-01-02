@@ -40,6 +40,8 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
   "workspaces.marksLeft",
   // Answers which commit the last round of gates took.
   "workspaces.keptCandidate",
+  "workspaces.listFilesOfTrunk",
+  "checks.listScheduledChecks",
   // Compares two commits.
   "workspaces.changes",
   // Reads the lines that a candidate adds, between the same two commits as its patch.

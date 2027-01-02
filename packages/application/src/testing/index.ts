@@ -131,6 +131,7 @@ export {
   runRequest,
   type TemporaryFolderFound,
 } from "./runtime-contract.ts";
+export type { RanOnSchedule } from "./scheduled-checks.ts";
 export { endStopOfQueue, stopQueue } from "./stopped-queues.ts";
 export { describeWorkStore } from "./store-contract.ts";
 export { stored } from "./stored.ts";
@@ -139,6 +140,7 @@ export { describeUnderWay, type UnderWayUnderTest } from "./under-way-contract.t
 export { TOO_LONG, WHY_TOO_LONG } from "./unreadable.ts";
 export { sayUrgency } from "./urgency.ts";
 export { describeVendorRuntime } from "./vendor-runtime-contract.ts";
+export { findingOfWeek } from "./weekly-readings.ts";
 export { describeWorkspaces } from "./workspaces-contract.ts";
 export type { WorkspacesUnderTest } from "./workspaces-under-test.ts";
 export { zodSays } from "./zod-says.ts";

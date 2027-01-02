@@ -1,7 +1,7 @@
 import { clipTo, type ProblemOfAnswer, refusalOf } from "../agent/ask-runtime.ts";
-import type { Fetch } from "../agent/run-fetches.ts";
+import { type Fetch, isQuoteInAnsweredFetch } from "../agent/run-fetches.ts";
 import { fitNameOfStream, MIN_QUOTE_CHARS, oneLine } from "../shared/text.ts";
-import type { InterviewPageSource, InterviewSource } from "./interview-answer.ts";
+import type { InterviewSource } from "./interview-answer.ts";
 import {
   type FittedInterviewAnswer,
   type InterviewUnit,
@@ -164,14 +164,6 @@ function findLineOfSource({ path, quote }: SourceInProject, files: TextsByPath):
     return charsRead > charsBefore;
   });
   return index + 1;
-}
-
-function isQuoteInAnsweredFetch({ address, quote }: InterviewPageSource, fetches: readonly Fetch[]): boolean {
-  if (quote.length < MIN_QUOTE_CHARS) return false;
-  return fetches.some(
-    (fetch) =>
-      fetch.status === "answered" && fetch.address === address && oneLine(fetch.text).includes(quote),
-  );
 }
 
 function findSourceInFilesOrFetches(

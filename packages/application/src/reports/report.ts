@@ -151,7 +151,7 @@ type StepsIn = Omit<OwnerSteps, "streams">;
  * that the last word of stopped work causes, or an authorization that held for the repair of a
  * change that the owner let in: the owner said it once.
  */
-function ownerStepsOf(history: readonly StoredEvent[]): StepsIn {
+export function ownerStepsOf(history: readonly StoredEvent[]): StepsIn {
   const theirs = history.filter(({ meta }) => meta.actor.kind !== "system").map(({ body }) => body);
   const cancels = theirs.filter(
     (body) => body.type === "StreamStopping" || (body.type === "StreamParked" && body.reason === "cancelled"),

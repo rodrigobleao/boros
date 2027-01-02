@@ -1,5 +1,5 @@
 import { clipTo } from "../agent/ask-runtime.ts";
-import type { Days, Signal, SignalsLeftOut } from "../reports/signal.ts";
+import type { Days, Signal, SignalsLeftOut } from "../readings/signal.ts";
 import type { StreamsTold } from "../rounds/streams-told.ts";
 import { describeHowToReadTrunk } from "../rounds/trunk-told.ts";
 import { writeInstantAsDate } from "../shared/text.ts";
@@ -25,6 +25,8 @@ const FRAME =
 
 const HOW_TO_ANSWER = `Answer with ${MAX_FINDINGS_OF_READING} findings at most, the ones that matter most to the owner, and with the numbers of the signals that you could not explain. A signal that you cannot explain is better said so than guessed at.`;
 
+const HISTORIES = "The history of each stream that the signals name, in their order.";
+
 export function numberSignals(signals: readonly Signal[]): NumberedSignals {
   return new Map(signals.map((signal, index) => [`S${index + 1}`, signal]));
 }
@@ -49,7 +51,7 @@ export function writeReadingBrief(input: ReadingBriefInput): string {
     FRAME,
     `${describeHowToReadTrunk(trunk)} \`git log ${trunk}\` tells what entered it and when.`,
     describeSignals(input),
-    describeHistories(histories),
+    describeHistories(HISTORIES, histories),
     lately.text,
     guidance.trim(),
     HOW_TO_ANSWER,

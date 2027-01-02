@@ -1,7 +1,7 @@
 import { MS_PER_DAY } from "@boros/kernel";
 import type { StoredEvent } from "../ports.ts";
-import type { Reading } from "../reports/reading.ts";
-import type { Days, Signal } from "../reports/signal.ts";
+import type { Reading } from "../readings/reading.ts";
+import type { Days, Signal } from "../readings/signal.ts";
 import { areSignalsOfOneCause } from "../reports/signals-of-parks.ts";
 
 export const DAYS_A_CAUSE_STAYS_KNOWN = 7;

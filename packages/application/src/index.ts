@@ -59,10 +59,11 @@ export {
   isCheckCoveredByCertainName,
   type JobsOfCommit,
   type RemoteChecks,
+  type ScheduleAskedAbout,
+  type ScheduledCheck,
   type TrunkJudgement,
 } from "./gates/remote-checks.ts";
 export { type RefusalByChecks, tellUnnoticedChanges } from "./gates/unnoticed-changes.ts";
-export { takeDailyReading } from "./improve/daily-reading.ts";
 export { outlineOf, outlinesOf, type ProjectOutline, ProjectOutlineSchema } from "./improve/outline.ts";
 export { type Shelved, shelveParked } from "./improve/shelve.ts";
 export * from "./installation/checkup.ts";
@@ -92,11 +93,7 @@ export {
   tellWhatIssuesCameTo,
 } from "./issues/issues-found.ts";
 export { type ReadingOfIssues, readOpenIssues } from "./issues/issues-reading.ts";
-export {
-  findIssuesThatAwaitEachOther,
-  isDailyReadingUnderWay,
-  isReadingOfIssuesUnderWay,
-} from "./issues/issues-rounds.ts";
+export { isDailyReadingUnderWay, isReadingOfIssuesUnderWay } from "./issues/issues-rounds.ts";
 export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./log/cursor.ts";
 export { leaveOutEventsBesideWork } from "./log/events-left-out.ts";
 export type { CommandResult } from "./log/handle-command.ts";
@@ -201,6 +198,7 @@ export {
 } from "./queue/rehearsal.ts";
 export { findingOfRehearsal, NAME_OF_REHEARSAL_FINDING } from "./queue/rehearsal-finding.ts";
 export { leaveOutTroublesOfStops, listStandingQueueStops } from "./queue/tell-stopped-queues.ts";
+export type { NumberOfWeek, WeekShown } from "./readings/week-reading.ts";
 export { isGoOnOffered } from "./recovery/analyst-answer.ts";
 export { isStopOffered } from "./recovery/ladder-end-answer.ts";
 export { type IssueAnswer, IssueAnswerSchema } from "./reports/issue-answer.ts";
@@ -216,8 +214,8 @@ export {
 } from "./reports/quota.ts";
 export { reportOf, type WorkReport, WorkReportSchema } from "./reports/report.ts";
 export { MAX_REPORT_DAYS, REPORT_DAYS_RULE, ReportDaysSchema } from "./reports/report-days.ts";
-export type { WaitingForOwner } from "./reports/signal.ts";
 export { summaryOf, type WorkSummary, WorkSummarySchema } from "./reports/summary.ts";
+export type { WaitingForOwner } from "./reports/waiting-for-owner.ts";
 export { cutIntentToShow, IntentShownSchema } from "./requests/intent-shown.ts";
 export * from "./requests/interview-home.ts";
 export type { RequestResult } from "./requests/open-request.ts";
@@ -284,3 +282,4 @@ export {
   withoutTerminalSequences,
   writeInstantAsDate,
 } from "./shared/text.ts";
+export { takeReadingsDue } from "./weekly/readings-due.ts";

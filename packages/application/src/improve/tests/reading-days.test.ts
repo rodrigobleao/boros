@@ -1,6 +1,7 @@
 import { InstantSchema, MS_PER_DAY } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import type { Reading } from "../../reports/reading.ts";
+import type { DayOfWeek } from "../../project/improve.ts";
+import type { Reading } from "../../readings/reading.ts";
 import { findDaysToRead, findLastHourOfReading, MOST_DAYS_READ } from "../reading-days.ts";
 
 const instant = (written: string) => InstantSchema.parse(Date.parse(written));
@@ -68,6 +69,28 @@ describe("the last time that a clock said the hour of the reading", () => {
     for (const now of [first, "2026-11-01T06:29:00Z", "2026-11-01T06:30:00Z", "2026-11-01T23:00:00Z"]) {
       expect(lastHour(now, "01:30", NEW_YORK)).toBe(first);
     }
+  });
+});
+
+describe("the last time that a clock said the hour on a day of the week", () => {
+  const lastHourOn = (day: DayOfWeek, now: string, hourOfDay: string, zone: string) =>
+    new Date(findLastHourOfReading(instant(now), { at: hourOfDay, zone, day })).toISOString();
+
+  it.each<[DayOfWeek, string]>([
+    ["sunday", "2026-12-27T07:00:00.000Z"],
+    ["saturday", "2026-12-26T07:00:00.000Z"],
+    ["friday", "2026-12-25T07:00:00.000Z"],
+    ["thursday", "2026-12-24T07:00:00.000Z"],
+    ["wednesday", "2026-12-23T07:00:00.000Z"],
+    ["tuesday", "2026-12-22T07:00:00.000Z"],
+    ["monday", "2026-12-21T07:00:00.000Z"],
+  ])("is of the last %s", (day, came) => {
+    expect(lastHourOn(day, "2026-12-28T06:59:59Z", "07:00", UTC)).toBe(came);
+  });
+
+  it("is of that day by the clock of the zone, and of a week before until its hour", () => {
+    expect(lastHourOn("monday", "2026-12-27T18:30:00Z", "00:00", KOLKATA)).toBe("2026-12-27T18:30:00.000Z");
+    expect(lastHourOn("monday", "2026-12-27T18:29:00Z", "00:00", KOLKATA)).toBe("2026-12-20T18:30:00.000Z");
   });
 });
 

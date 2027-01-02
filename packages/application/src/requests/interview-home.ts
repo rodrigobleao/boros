@@ -9,6 +9,7 @@ import {
   TierSchema,
 } from "@boros/kernel";
 import { z } from "zod";
+import type { ResearchFinding } from "../agent/research-answer.ts";
 import type { Awaitable, Origin } from "../ports.ts";
 import {
   COSTS_OF_CHANGE_AS_SHOWN,
@@ -26,7 +27,6 @@ import type {
   InterviewStatement,
   InterviewUnit,
 } from "./interview-fitting.ts";
-import type { ResearchFinding } from "./research-answer.ts";
 
 type SchemaOfEachField<Kept> = { readonly [Field in keyof Kept]-?: z.ZodType<Kept[Field]> };
 
@@ -133,6 +133,7 @@ const KeptFindingSchema = z.object({
   claim: z.string(),
   address: z.string(),
   quote: z.string(),
+  question: z.number().optional(),
 } satisfies SchemaOfEachField<ResearchFinding>);
 
 const KeptResearchSchema = z.discriminatedUnion("kind", [

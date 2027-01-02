@@ -59,12 +59,28 @@ const JUDGING_OF_THE_ANSWER_OF_THE_READER = {
   path: inApplication("improve/reading-findings"),
   name: "judgeReadingAnswer",
 };
+const JUDGING_OF_THE_ANSWER_OF_THE_WEEK = {
+  path: inApplication("weekly/week-judgement"),
+  name: "judgeWeekAnswer",
+};
+const JUDGING_OF_THE_QUESTIONS_OF_THE_WEEK = {
+  path: inApplication("weekly/week-questions"),
+  name: "judgeQuestionsOfWeek",
+};
+const RESEARCH_ONCE_THE_WEEK_IS_READ = {
+  path: inApplication("weekly/week-research"),
+  name: "researchQuestionsOfWeeks",
+};
+
+type OtherQuestion = {
+  readonly writtenBy: string;
+  readonly toldToNoAgentWithAllBehind?: readonly DeclarationWithWords[];
+};
 
 type FollowedWork = {
   readonly askedBy: string;
-  readonly otherQuestionWrittenBy?: string;
+  readonly otherQuestions?: readonly OtherQuestion[];
   readonly reachedAndToldToNoAgent: readonly string[];
-  readonly toldToNoAgentWithAllBehind?: readonly DeclarationWithWords[];
 };
 
 const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>> = {
@@ -106,7 +122,7 @@ const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>>
   },
   analyze: {
     askedBy: inApplication("recovery/carry-out-analysis"),
-    otherQuestionWrittenBy: inApplication("recovery/carry-out-ladder-end-analysis"),
+    otherQuestions: [{ writtenBy: inApplication("recovery/carry-out-ladder-end-analysis") }],
     reachedAndToldToNoAgent: [
       ...REFUSAL_TO_START_A_RUN_TOLD_TO_END,
       ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
@@ -114,23 +130,52 @@ const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>>
   },
   propose: {
     askedBy: inApplication("rounds/rounds-of-asking"),
-    otherQuestionWrittenBy: inApplication("improve/daily-reading"),
+    otherQuestions: [
+      {
+        writtenBy: inApplication("improve/daily-reading"),
+        toldToNoAgentWithAllBehind: [JUDGING_OF_THE_ANSWER_OF_THE_READER],
+      },
+    ],
     reachedAndToldToNoAgent: [
       ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
       ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
       ...WORDS_LOOKED_FOR_IN_WHAT_THE_MUTATION_GATE_PRINTED,
     ],
-    toldToNoAgentWithAllBehind: [JUDGING_OF_THE_ANSWER_OF_THE_READER],
+  },
+  read_week: {
+    askedBy: inApplication("rounds/rounds-of-asking"),
+    otherQuestions: [
+      {
+        writtenBy: inApplication("weekly/weekly-reading"),
+        toldToNoAgentWithAllBehind: [
+          JUDGING_OF_THE_ANSWER_OF_THE_WEEK,
+          JUDGING_OF_THE_QUESTIONS_OF_THE_WEEK,
+          RESEARCH_ONCE_THE_WEEK_IS_READ,
+        ],
+      },
+    ],
+    reachedAndToldToNoAgent: [
+      ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
+      ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
+    ],
+  },
+  research: {
+    askedBy: inApplication("weekly/week-research"),
+    reachedAndToldToNoAgent: MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
   },
   read_issues: {
     askedBy: inApplication("rounds/rounds-of-asking"),
-    otherQuestionWrittenBy: inApplication("issues/issues-reading"),
+    otherQuestions: [
+      {
+        writtenBy: inApplication("issues/issues-reading"),
+        toldToNoAgentWithAllBehind: [JUDGING_OF_THE_ANSWERS_OF_ISSUES, JUDGING_OF_THE_LENGTH_OF_A_REQUEST],
+      },
+    ],
     reachedAndToldToNoAgent: [
       ...TROUBLE_OF_A_LOG_THAT_CANNOT_BE_READ,
       ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
       REASONS_LOOKED_FOR_IN_OLD_ANSWERS_OF_ISSUES,
     ],
-    toldToNoAgentWithAllBehind: [JUDGING_OF_THE_ANSWERS_OF_ISSUES, JUDGING_OF_THE_LENGTH_OF_A_REQUEST],
   },
 };
 
@@ -154,11 +199,13 @@ describe("the files that write each brief", () => {
 
   it.each(Object.entries(FOLLOWED))(
     "have among them the file that asks for it and every file whose words it may say: %s",
-    (work, { askedBy, otherQuestionWrittenBy, reachedAndToldToNoAgent, toldToNoAgentWithAllBehind }) => {
+    (work, { askedBy, otherQuestions = [], reachedAndToldToNoAgent }) => {
       const files = listFilesOf(work);
       const words = [
-        ...(otherQuestionWrittenBy === undefined ? [] : findWordsBehind(REPOSITORY, askedBy)),
-        ...findWordsBehind(REPOSITORY, otherQuestionWrittenBy ?? askedBy, toldToNoAgentWithAllBehind),
+        ...findWordsBehind(REPOSITORY, askedBy),
+        ...otherQuestions.flatMap(({ writtenBy, toldToNoAgentWithAllBehind }) =>
+          findWordsBehind(REPOSITORY, writtenBy, toldToNoAgentWithAllBehind),
+        ),
       ];
       const leftOut = words.filter(({ path }) => !files.includes(path));
       expect(files).toContain(askedBy);

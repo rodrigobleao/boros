@@ -9,10 +9,11 @@ import {
 } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { Awaitable, Origin, WorkStore } from "../ports.ts";
+import type { Reading } from "../readings/reading.ts";
+import type { Signal } from "../readings/signal.ts";
+import type { ResearchOfWeek, WeekReading } from "../readings/week-reading.ts";
 import type { IssuesReading } from "../reports/issue-answer.ts";
 import type { Look } from "../reports/look.ts";
-import type { Reading } from "../reports/reading.ts";
-import type { Signal } from "../reports/signal.ts";
 
 const acme = OrganizationIdSchema.parse("acme");
 const rival = OrganizationIdSchema.parse("rival");
@@ -61,6 +62,56 @@ const READING_WITH_A_FINDING: Reading = {
     },
   ],
   unexplained: [signalOfReading],
+};
+
+const QUIET_WEEK: WeekReading = { kind: "quiet", ...daysRead };
+const WEEK_WITH_A_FINDING: WeekReading = {
+  kind: "read",
+  ...daysRead,
+  streams: 2,
+  checks: {
+    kind: "told",
+    each: [
+      { kind: "passed", name: "audit" },
+      { kind: "did_not_run", name: "sandbox", why: "no_machine" },
+    ],
+  },
+  wentWorst: [{ stream: books, timesTheMiddle: 2.5, personActs: 1 }],
+  wentWell: [{ stream: StreamIdSchema.parse("maps"), timesTheMiddle: 0.5, personActs: 0 }],
+  findings: [
+    {
+      streams: [books],
+      happened: "The work stopped twice.",
+      quote: "The disk is full.",
+      cause: "Nobody empties the disk.",
+      certainty: "certain",
+      belongsTo: "outside",
+      mended: { kind: "stream", stream: books },
+      mayBeWrong: "The disk may be too small.",
+      knownFrom: InstantSchema.parse(1),
+      question: "How do others keep a disk empty?",
+    },
+  ],
+  unexplained: [books],
+  trends: [{ number: "parked", went: "worse", was: 0, wasUntil: InstantSchema.parse(1), is: 2 }],
+};
+
+const RESEARCH_THAT_ANSWERED: ResearchOfWeek = {
+  kind: "answered",
+  until: InstantSchema.parse(2),
+  pages: [
+    {
+      question: "How do others keep a disk empty?",
+      claim: "They sweep it.",
+      quote: "We sweep the disk each night.",
+      address: "https://example.com/disks",
+    },
+  ],
+};
+const RESEARCH_THAT_FAILED: ResearchOfWeek = {
+  kind: "failed",
+  until: InstantSchema.parse(2),
+  why: "It broke.",
 };
 
 const issueAsked = {
@@ -148,6 +199,22 @@ export function describeLooks(
       const looks = await looksIn(store);
       expect(looks).toEqual([look("propose-30-0-1", 2), quiet, read]);
       expect(looks[0]).not.toHaveProperty("reading");
+      await store.close();
+    });
+
+    it("gives back whole what a weekly reading said, and a look recorded before there was one", async () => {
+      const store = await open();
+      const quiet = { ...look("propose-week-31-quiet", 0), week: QUIET_WEEK };
+      const read = { ...look("propose-week-32-1", 4), week: WEEK_WITH_A_FINDING };
+      const researched = [RESEARCH_THAT_ANSWERED, RESEARCH_THAT_FAILED].map((research, index) => ({
+        ...look(`propose-week-research-${index}`, 4),
+        research,
+      }));
+      await record(store, look("propose-30-0-1", 2), quiet, read, ...researched);
+      const [before, ...looks] = await looksIn(store);
+      expect(looks).toEqual([quiet, read, ...researched]);
+      expect(before?.week).toBeUndefined();
+      expect(before?.research).toBeUndefined();
       await store.close();
     });
 

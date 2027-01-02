@@ -1,10 +1,10 @@
 import { addUsage, InstantSchema, NO_USAGE, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { FindingOfReadingSchema, type Reading } from "../../readings/reading.ts";
+import type { Signal } from "../../readings/signal.ts";
 import { finding } from "../../testing/daily-readings.ts";
 import { failed, historyOfBodies, lookAt, planned } from "../../testing/stored.ts";
 import type { Look } from "../look.ts";
-import { FindingOfReadingSchema, type Reading } from "../reading.ts";
-import type { Signal } from "../signal.ts";
 import { summaryOf, WorkSummarySchema } from "../summary.ts";
 
 /** What a session of a stream consumed. */

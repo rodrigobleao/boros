@@ -139,7 +139,7 @@ describe("boros summary, of a request that was divided", () => {
       { stream: "pens", parts: ["pens-1", "pens-2", "pens-3"], at: 7_000 },
     ];
     const lines = summaryLines(WorkSummarySchema.parse({ ...empty, divided }));
-    expect(lines.slice(7, 10)).toEqual([
+    expect(lines.slice(8, 11)).toEqual([
       "divided into streams of their own, which is no failure:",
       "  maps (Sell maps here.)  at 1970-01-01T00:00:06.000Z in 2 parts: a; b",
       "  pens  at 1970-01-01T00:00:07.000Z in 3 parts: pens-1; pens-2; pens-3",

@@ -1,4 +1,4 @@
-import { EffectIdSchema, EffectSchema, StreamIdSchema } from "@boros/kernel";
+import { EffectIdSchema, EffectSchema, InstantSchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { JobsOfCommit } from "../../gates/remote-checks.ts";
 import type { PendingEffect } from "../../ports.ts";
@@ -116,5 +116,28 @@ describe("the effects to carry out next", () => {
     const jobs = tellOneJobWaitsBehindRunning(commit);
     answer.resolve(jobs);
     expect(await answered).toEqual(jobs);
+  });
+
+  it("hold back the next work of their stream while a dropped wait only lists the checks run on a schedule", async () => {
+    const underWay = new EffectsUnderWay();
+    const app = testApplication({});
+    const week = { names: ["nightly"], since: InstantSchema.parse(0), until: InstantSchema.parse(7) };
+    const answer = Promise.withResolvers<[{ kind: "passed"; name: string }]>();
+    const askedAbout: unknown[] = [];
+    const listScheduledChecks = async (...about: unknown[]) => {
+      askedAbout.push(about);
+      return answer.promise;
+    };
+    const { checks } = underWay.watchQuestionsToRemote(
+      { ...app, checks: { ...app.checks, listScheduledChecks } },
+      remote,
+    );
+    void underWay.keepUntilItEnds(remote, new Promise(() => {}));
+
+    const answered = checks.listScheduledChecks(TEST_PROJECT, week);
+    expect(askedAbout).toEqual([[TEST_PROJECT, week]]);
+    expect(underWay.chooseNextOfEachStream([localGates], [localGates])).toEqual([]);
+    answer.resolve([{ kind: "passed", name: "nightly" }]);
+    expect(await answered).toEqual([{ kind: "passed", name: "nightly" }]);
   });
 });

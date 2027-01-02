@@ -2,6 +2,7 @@ import {
   type CommitId,
   type EffectId,
   type GateOutcome,
+  type Instant,
   InstantSchema,
   type Place,
   type StreamId,
@@ -12,6 +13,25 @@ import type { CheckOnTrunk } from "../merge/check-on-trunk.ts";
 import type { Application, Awaitable, Origin } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import type { NotSent } from "../sending/wait-for-turn.ts";
+
+export const WHY_CHECK_DID_NOT_RUN = ["no_machine", "cancelled"] as const;
+
+const name = z.string();
+
+export const ScheduledCheckSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("passed"), name }),
+  z.object({ kind: z.literal("refused"), name }),
+  z.object({ kind: z.literal("did_not_run"), name, why: z.enum(WHY_CHECK_DID_NOT_RUN) }),
+  z.object({ kind: z.literal("not_ended"), name }),
+  z.object({ kind: z.literal("not_found"), name }),
+]);
+export type ScheduledCheck = z.infer<typeof ScheduledCheckSchema>;
+
+export type ScheduleAskedAbout = {
+  readonly names: readonly string[];
+  readonly since: Instant;
+  readonly until: Instant;
+};
 
 export type GateRefusal = Extract<GateOutcome, { kind: "failed" }>;
 
@@ -49,6 +69,8 @@ export interface RemoteChecks {
   ): Promise<TrunkJudgement>;
 
   readJobsOfCommit(project: ProjectConfig, commit: CommitId): Promise<JobsOfCommit>;
+
+  listScheduledChecks(project: ProjectConfig, asked: ScheduleAskedAbout): Promise<ScheduledCheck[]>;
 }
 
 export interface RoundsAtRemote {
