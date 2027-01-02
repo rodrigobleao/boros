@@ -12,6 +12,8 @@ const WORK_BEFORE = `
   insert into checks_on_trunks (organization, project, trunk, gate, body) values ('acme', 'shop', 'abc', 'ci', '{}');
   insert into orders_to_hold_back (id, organization, project, since, body)
     values ('order-1', 'acme', 'shop', 1, '{"kind":"drain","streams":[]}');
+  insert into notifications (id, organization, project, kind, key, body)
+    values ('notification-1', 'acme', 'shop', 'parked', 'event-1', '{}');
 `;
 
 export async function writeUpdatedStoreWithWork(

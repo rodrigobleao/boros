@@ -152,7 +152,7 @@ The rows are the order of the folders, from the top.
 | 1    | `improve`       | The daily reading, the shelving of parked workspaces, and the look that proposed, not in use      |
 | 1    | `issues`        | The reading of the open issues: which are due, what the agent is told, and what judges its answer |
 | 2    | `service`       | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
-| 3    | `notifications` | What waits for the owner of a project, and the silence of a forge: its wait, trouble and end      |
+| 3    | `notifications` | What waits for the owner, the notifications kept, and a silent forge: its wait, trouble and end   |
 | 3    | `recovery`      | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
 | 3    | `rounds`        | The runs of no stream, what each is told of the trunk and streams, the brief of an interview      |
 | 4    | `planning`      | The run that plans a request: its brief, its answer and its use case                              |
@@ -2965,7 +2965,9 @@ The judge of a version on trial calls them, as the paragraphs on the updates of 
 - **What a way back would lose.**
   It is what the database holds and the copy does not, in words for the owner: the requests and the orders, the events of each stream, the effects that were carried out, the looks, the moves and the refusals of other updates, the stops of a queue, the checks on a trunk, the orders to drain and to pause, and each run, answer and acceptance of an interview, named by its interview and its project and never by what it holds.
   `packages/adapters/store-sqlite/src/answers-for-tables.ts` says of every table whether its rows count, and a test fails when a table has no answer there.
+  The notifications are counted for each project, with those that were read or settled since, and nothing that one holds is said.
   The starts of boros, the open troubles, the list of open streams, the facts of the places and what is known of the streams that enter together do not count, and neither does the refusal of the update that is given up.
+  How far the notifications of a project went does not count either.
   An older boros may ask it of a newer database: what is in a table or a column that it does not know, and a table that it cannot read, is named as such.
 
 - **How the copy is put in place.**
@@ -3002,7 +3004,7 @@ When events are added, the state goes on from the one kept and only the added ev
 A stream that is not open is read whole each time.
 Whoever receives a history or its state can change nothing of it, neither the list nor anything inside an event or the state.
 
-The store keeps nine more things beside the log, which the log does not say.
+The store keeps ten more things beside the log, which the log does not say.
 One is each run of a look at a project, with what it consumed, how it ended and the streams it opened, and what a daily reading found in the run that answered.
 What a reading of issues asked, found or put off is kept there too, and what it asked has a name of its own, though it is no run.
 A quiet reading is kept there too, under a name of its own, though it had no run.
@@ -3055,6 +3057,20 @@ The ninth is what is known of the streams that enter the trunk of a project toge
 It holds which streams stand together and how many the next batch may have, also after a round refused the batch, which the log of no stream says, since nothing is charged to any.
 One that cannot be read is as one that was never kept: the batch is gathered again from the first of the line, so no pass fails for it.
 Nothing begins one yet: a stream that was taken back to its own commits is struck from one that is there.
+The tenth is the notifications of each project, in a table of their own, `notifications`, by `packages/application/src/notifications/notification.ts`.
+A notification has an id, its kind, its instant, a title, a text, the streams, issues and commits that it is about, by fields, when it was read, and when what it told of was settled.
+Its kind is one of what waits for the owner, or `digest`.
+It has the key of the thing that it tells: while one of that key is not settled another of its project is not recorded, whatever its kind, and once it is settled another may be.
+A digest is recorded once for its key, for ever: one that is removed leaves its id and its key in the table and nothing that it said.
+The table itself refuses what this rule refuses, by a unique index.
+Settling one and marking one as read keep the first instant, and an id that the project does not have, also one of another project, is told as unknown and changes nothing.
+The place of a notification grows with each that is recorded, of any project, and is never given again, also once the newest was removed, so a page and whoever follows them go on from it.
+One that cannot be read is left out of the pages, of the count of the unread and of what is given after a place, and a page is filled past it.
+Its id and its key are in columns of their own, so it is still given among those that are not settled, as an id and a key alone, and can be settled: otherwise it would hold its key for ever.
+A digest tells of nothing that waits, so it is never among those that are not settled.
+The store holds no title and no text to a length, and removes the ones it is given without asking whether one still waits, which is for whoever chooses them.
+Beside them, in `progress_of_notifications`, it keeps for each project up to which place the log was looked at for notifications, and until when the last digest went; writing one leaves the other as it was.
+Nothing writes any of them yet.
 
 The store writes an event as it is given and parses it when it reads it, so nothing may be written that could not be read again.
 The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.

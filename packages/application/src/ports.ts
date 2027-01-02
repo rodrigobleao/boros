@@ -32,10 +32,10 @@ import type { OpenTroubleKeeper } from "./log/open-troubles.ts";
 import type { TroublesOfBoros } from "./log/troubles.ts";
 import type { ChangeRecords } from "./merge/change-record.ts";
 import type { IntegrateStream, WayOntoTrunk } from "./merge/way-onto-trunk.ts";
+import type { KeeperOfRecordsAndNotifications } from "./notifications/records-and-notifications.ts";
 import type { DrainEndedNotice } from "./orders/drain-notice.ts";
 import type { Container, ProjectConfig, ProjectDirectory } from "./project/project.ts";
 import type { QueueStopNotice } from "./queue/queue-stop-notice.ts";
-import type { KeeperOfRecordsOfProject } from "./queue/records-of-project.ts";
 import type { RehearsalTurns } from "./queue/rehearsal.ts";
 import type { Look } from "./reports/look.ts";
 import type { Notice } from "./reports/notice.ts";
@@ -107,7 +107,7 @@ export type Awaitable<Value> = Value | Promise<Value>;
 /** What the application may do to the store inside one transaction. */
 export interface WorkTransaction
   extends InstallationKeeper,
-    KeeperOfRecordsOfProject,
+    KeeperOfRecordsAndNotifications,
     OpenTroubleKeeper,
     KeeperOfWhatOwnerAsked {
   hasCommand(id: CommandId): Awaitable<boolean>;

@@ -133,6 +133,7 @@ export { type PositionInEntryLine, positionsInEntryLine } from "./merge/entry-li
 export * from "./merge/joined-place.ts";
 export type { ComparisonWithTrunk, EntryOfTrunk, FileMove, FilesOfTrunk } from "./merge/reader-of-trunk.ts";
 export type * from "./merge/way-onto-trunk.ts";
+export * from "./notifications/notification.ts";
 export {
   listWhatWaitsForOwner,
   listWhatWaitsInEveryProject,

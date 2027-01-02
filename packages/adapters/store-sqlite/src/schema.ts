@@ -231,6 +231,29 @@ create table entry_batches (
 ) strict;
 `;
 
+export const THE_NOTIFICATIONS = `
+create table notifications (
+  position integer primary key autoincrement,
+  id text not null unique,
+  organization text not null,
+  project text not null,
+  kind text not null,
+  key text not null,
+  read_at integer check (read_at >= 0),
+  settled_at integer check (settled_at >= 0),
+  body text
+) strict;
+create unique index one_notification_of_each_key
+  on notifications (organization, project, key) where settled_at is null or kind = 'digest';
+create table progress_of_notifications (
+  organization text not null,
+  project text not null,
+  log_looked_at_up_to integer check (log_looked_at_up_to >= 0),
+  last_digest_until integer check (last_digest_until >= 0),
+  primary key (organization, project)
+) strict;
+`;
+
 export const MIGRATIONS: readonly string[] = [
   FIRST_TABLES,
   WHO_ASKED_WHAT,
@@ -250,6 +273,7 @@ export const MIGRATIONS: readonly string[] = [
   THE_INTERVIEWS,
   A_SILENCE_OF_THE_FORGE_WITH_AN_EFFECT,
   THE_ENTRY_BATCHES,
+  THE_NOTIFICATIONS,
 ];
 
 /** The version of the tables this program reads and writes. A database written by a newer one is refused. */

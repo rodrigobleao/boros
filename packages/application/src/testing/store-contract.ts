@@ -20,6 +20,7 @@ import { describeInterviews } from "./store-interviews-contract.ts";
 import { describeKeptPlaces } from "./store-kept-places-contract.ts";
 import { describeLogInParts } from "./store-log-in-parts-contract.ts";
 import { describeLooks } from "./store-looks-contract.ts";
+import { describeNotifications } from "./store-notifications-contract.ts";
 import { describeOpenStreams } from "./store-open-contract.ts";
 import { describeOpenTroubles } from "./store-open-troubles-contract.ts";
 import { describeOrdersToHoldBack } from "./store-orders-to-hold-back-contract.ts";
@@ -110,6 +111,7 @@ export function describeWorkStore(
     describeOrdersToHoldBack,
     describeKeptPlaces,
     describeInterviews,
+    describeNotifications,
     describeUrgencyInStore,
   ])
     part(name, open, again);

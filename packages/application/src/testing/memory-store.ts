@@ -33,6 +33,7 @@ import { keepChecksOnTrunkIn } from "./memory-checks-on-trunk.ts";
 import { type EntryBatchOfProject, keepEntryBatchesInMemory } from "./memory-entry-batches.ts";
 import { keepInterviewsIn } from "./memory-interviews.ts";
 import { type FactsOfPlaces, keepFactsOfPlacesIn } from "./memory-kept-places.ts";
+import { type KeptNotifications, keepNotificationsIn, NO_NOTIFICATIONS } from "./memory-notifications.ts";
 import { keepOpenTroublesIn, type PlacedTrouble } from "./memory-open-troubles.ts";
 import { type KeptOrder, keepOrdersToHoldBackIn } from "./memory-orders-to-hold-back.ts";
 import { keepQueueStopsIn } from "./memory-queue-stops.ts";
@@ -61,6 +62,7 @@ type Tables = {
   ordersToHoldBack: readonly KeptOrder[];
   factsOfPlaces: FactsOfPlaces;
   interviewEntries: readonly InterviewEntry[];
+  notifications: KeptNotifications;
 };
 
 function copyOf(tables: Tables): Tables {
@@ -78,6 +80,7 @@ function copyOf(tables: Tables): Tables {
     ordersToHoldBack: tables.ordersToHoldBack,
     factsOfPlaces: tables.factsOfPlaces,
     interviewEntries: tables.interviewEntries,
+    notifications: tables.notifications,
   };
 }
 
@@ -234,6 +237,7 @@ function transactionOver(draft: Tables): WorkTransaction {
     ...keepOrdersToHoldBackIn(draft),
     ...keepFactsOfPlacesIn(draft),
     ...keepInterviewsIn(draft),
+    ...keepNotificationsIn(draft),
   };
 }
 
@@ -256,6 +260,7 @@ export class MemoryStore implements WorkStore {
     ordersToHoldBack: [],
     factsOfPlaces: {},
     interviewEntries: [],
+    notifications: NO_NOTIFICATIONS,
   };
   /** The tables from before the last transaction that recorded a command, for a test to lose it. */
   private beforeLastCommand = this.tables;

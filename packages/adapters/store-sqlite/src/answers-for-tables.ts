@@ -129,6 +129,14 @@ function describeOrderToHoldBack(row: unknown): string {
   return `${what} ${whom}${liftedAt === null ? "" : ", and that it was lifted"}`;
 }
 
+function describeNotifications(rows: readonly unknown[]): string[] {
+  const projects = rows.map((row) => nameProject(RowOfProjectSchema.parse(row)));
+  return [...Map.groupBy(projects, (project) => project)].map(
+    ([project, ofProject]) =>
+      `${countWithNoun(ofProject.length, "notification")} of ${project}, or that ${ofProject.length === 1 ? "it was" : "they were"} read or settled`,
+  );
+}
+
 function describeEntryOfInterview(row: unknown): string {
   const { kind, name, interview, ...origin } = RowOfInterviewSchema.parse(row);
   const ofInterview = `of the interview "${interview}" of ${nameProject(origin)}`;
@@ -229,5 +237,13 @@ export const ANSWER_FOR_EACH_TABLE: ReadonlyMap<string, AnswerForTable> = new Ma
       counts: false,
       why: "a batch of streams that is not known is only gathered again, from the first of the line",
     },
+  ],
+  [
+    "notifications",
+    { counts: true, comparedOn: ["id", "read_at", "settled_at"], describe: describeNotifications },
+  ],
+  [
+    "progress_of_notifications",
+    { counts: false, why: "how far the notifications went only says where to go on from" },
   ],
 ]);

@@ -217,6 +217,7 @@ What belongs to no stream, and the files a person writes:
   The orders to drain and to pause have one too, `orders_to_hold_back`: a row is of a project or of the whole installation, what was ordered is in its body, its instants are in columns, and it is kept once it was lifted.
   The open places and the last check of this machine that ran out of time (`#2267`) have one too, `facts_of_places`: a row is of the whole installation, is found by the name of its fact, and is replaced by the next one; nothing writes it yet.
   What is known of the streams that enter the trunk together (`#2450`) has one too, `entry_batches`: a row is found by its project and is replaced by the next one; nothing begins one yet.
+  The notifications of a project (`#2430`) have one too, `notifications`: a row is found by its id, its key and its instants are in columns, what it says is in its body, and a digest that is removed keeps its row with no body; how far they went is in `progress_of_notifications`, one row for each project; nothing writes either yet.
 - **One name, `corrects`, for two things.**
   The field names the stream that a request corrects, and `boros interview --corrects <id>` names an earlier answer of an interview (`docs/design/interview.md`).
   Meanwhile both stay; which is renamed is the owner's, and the field is one-way once an event holds it.

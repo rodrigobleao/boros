@@ -74,6 +74,10 @@ describe("the tables of the store", () => {
           why: "a batch of streams that is not known is only gathered again, from the first of the line",
         },
       ],
+      [
+        "progress_of_notifications",
+        { counts: false, why: "how far the notifications went only says where to go on from" },
+      ],
     ]);
   });
 });
@@ -86,6 +90,7 @@ describe("what a way back would lose", () => {
       update streams set open = 0;
       insert into facts_of_places (fact, body) values ('open_places', '{}');
       insert into entry_batches (organization, project, body) values ('acme', 'shop', '{}');
+      insert into progress_of_notifications (organization, project, last_digest_until) values ('acme', 'shop', 5);
       update effects set failures = 1, retry_at = 9 where id = 'waits';
       insert into effects (id, stream, origin, body) values ('waits-too', 'kept', '{}', '{"kind":"RunGates"}');
     `);
@@ -219,6 +224,19 @@ describe("what a way back would lose", () => {
       "the order to pause the installation",
       'an order that this boros cannot read, of the project "acme/site"',
     ]);
+  });
+
+  it("counts the notifications of each project that were recorded, read or settled since, and names nothing that they hold", async () => {
+    const insert = (id: string, project: string) =>
+      `insert into notifications (id, organization, project, kind, key, body) values ('${id}', 'acme', '${project}', 'parked', '${id}', '{"title":"Sell books"}');`;
+    expect(await lostAfter(insert("2", "shop") + insert("3", "site") + insert("4", "shop"))).toEqual([
+      '2 notifications of the project "acme/shop", or that they were read or settled',
+      '1 notification of the project "acme/site", or that it was read or settled',
+    ]);
+    const changed = ['1 notification of the project "acme/shop", or that it was read or settled'];
+    expect(await lostAfter("update notifications set read_at = 5")).toEqual(changed);
+    expect(await lostAfter("update notifications set settled_at = 5")).toEqual(changed);
+    expect(await lostAfter("delete from notifications")).toEqual([]);
   });
 
   it("holds the last writes of a killed process, and reading it changes no store at rest and keeps none open", async () => {
