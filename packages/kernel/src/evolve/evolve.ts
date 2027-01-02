@@ -1,4 +1,4 @@
-import { copyPartWhenGiven } from "../plan/part.ts";
+import { isEventOfTrunkComparison } from "../comparison/compared-with-trunk.ts";
 import { FIRST_ATTEMPT } from "../plan/plan.ts";
 import type { StepFailure } from "../plan/run.ts";
 import type { StreamEvent } from "../state/events.ts";
@@ -32,7 +32,6 @@ import {
   afterStopping,
   afterUrgency,
   afterWorkStopped,
-  copyUrgencyLastSaid,
 } from "./evolve-steering.ts";
 import {
   afterRun,
@@ -44,6 +43,7 @@ import {
   rememberClashWithTrunk,
   rememberRefusalOfRun,
 } from "./evolve-step.ts";
+import { afterTrunkComparison, copyWhatIsBesideWork } from "./evolve-trunk-comparison.ts";
 import { numberWhatIsAsked } from "./evolve-unheld-round.ts";
 
 /**
@@ -143,6 +143,7 @@ function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted"
 function applied(state: StreamState, event: StreamEvent): StreamState {
   if (isTrunkRead(event)) return afterTrunkRead(state, event);
   if (isAnalystEvent(event)) return afterAnalyst(state, event);
+  if (isEventOfTrunkComparison(event)) return afterTrunkComparison(state, event);
   if (isEventOfRemoteChecks(event)) return keepStateAwaitingRemoteChecks(state, event);
   switch (event.type) {
     case "StreamOpened":
@@ -315,8 +316,7 @@ function moved(state: StreamState, event: StreamEvent): StreamState {
  * reads it or carries it on: it is put aside here, and put back unless the event names another.
  */
 export function evolve(state: StreamState, event: StreamEvent): StreamState {
-  const { record, part, urgent, ...doing } = state;
-  const besideWork = { ...copyPartWhenGiven({ part }), ...copyUrgencyLastSaid(state, event) };
-  const next = { ...besideWork, ...moved(doing, event) };
+  const { record, part: _part, urgent: _urgent, comparedWithTrunk: _compared, ...doing } = state;
+  const next = { ...copyWhatIsBesideWork(state, event), ...moved(doing, event) };
   return record === undefined ? next : { record, ...next };
 }

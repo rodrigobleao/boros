@@ -134,6 +134,7 @@ The rows are the order of the folders, from the top.
 | 2    | `evolve`     | The state after an event, and no rule                                                                      |
 | 3    | `retry`      | What comes after a failure: the ladder of tries, its end, and where a stream that is taken up again goes   |
 | 4    | `state`      | What a stream is and what happened to it: its states, commands and events, and the reader of stored ones   |
+| 5    | `comparison` | What entered the trunk, held against the work of a stream                                                  |
 | 5    | `policy`     | What the owner may tune, and what follows from it: the policy of a stream, its forecast, its routes        |
 | 6    | `plan`       | What is asked and what came of it: the plan, its parts and paths, the risk of a change, what a run answers |
 | 7    | `envelope`   | Who asked, and what every command and event carries                                                        |
@@ -650,7 +651,7 @@ What could not be ended is said as a trouble, stops neither the start of boros n
 The log of the stream says that they were ended, in one `ProcessesEnded` for each start of a job that left any: whether a run or a round of gates left them, the id of its effect, and how many there were.
 The command `RecordProcessesEnded` gives that event.
 A stream takes it whatever it is doing, also stopping, parked, merged or divided, and nothing of the stream changes by it: it answers no ask, spends no attempt, and is neither progress nor a step of the owner.
-Whatever reads the last event of a stream, or what followed another, leaves it out with `leaveOutEventsBesideWork`, and with it `ChecksSent`, `ChecksToldStuck`, `StuckChecksWentOn`, the event of a start that was lost and the two events of urgency: who stopped or resumed a stream, how long its gates and its way to the trunk took, when it last changed or was last heard of, and when the last work under a drain ended.
+Whatever reads the last event of a stream, or what followed another, leaves it out with `leaveOutEventsBesideWork`, and with it `ChecksSent`, `ChecksToldStuck`, `StuckChecksWentOn`, the event of a start that was lost, `TrunkCompared` and the two events of urgency: who stopped or resumed a stream, how long its gates and its way to the trunk took, when it last changed or was last heard of, and when the last work under a drain ended.
 `boros history` says it in one line.
 
 The id of that command, and of the one for a start that was lost, is made from the work and the start that it tells of, so the same start found again, after a death or at every later start of boros, adds nothing.
@@ -2521,7 +2522,7 @@ There are three orders, on the command line and in the API.
 - **Authorize** lets into the trunk, afterwards, the commit of a stream that ended above what its request lets in.
   It may name that commit, by its id or by a beginning of it of at least seven characters, which is compared with that commit only.
   boros never waits for it.
-  The event also says the tier of that commit and which of its judges it touched, and the stream keeps them while the only thing that happens to it is its repair for a trunk that took other work first.
+  The event also says the tier of that commit and which of its judges it touched, and the stream keeps them while the only thing that happens to it is its repair for a trunk that took other work first, or a run granted for what entered the trunk.
   A review that finds problems, any park, or an analyst that lets it go on at the end of its ladder, drops them.
   Such a repair is a new commit, read again whatever its tier.
   When a review passes it, it is not above the tier that was let in, and it touches no file of its judges that the commit let in did not, the word holds for it: it goes on to the trunk without asking the owner again, and boros writes `AuthorizationHeld`, which names both commits.
@@ -2645,9 +2646,23 @@ No work loop gives this command yet, and the reports of these five do not yet na
 
 Whether a stream stood still since it last did something is the rule of `hasStreamStoodStill`, in `packages/kernel/src/scheduling/stood-still.ts`, over its log and the instant it is now, so a boros that just started finds it too; nothing calls it yet.
 One that was parked since its last work stood still, however short the park was, and any other did when more than a minute passed between that work and now.
-An event that only says that the stream waits, is let go on or is about to start is not its work, so a wait shows also once the event that ends it is recorded; neither are the end of a session for its place, the word that a round of checks left for the forge, is stuck there or went on, a start that was lost, and a word about urgency.
+An event that only says that the stream waits, is let go on or is about to start is not its work, so a wait shows also once the event that ends it is recorded; neither are the end of a session for its place, the word that a round of checks left for the forge, is stuck there or went on, a start that was lost, a comparison with the trunk, the run granted for one, and a word about urgency.
 A `StepRetryGranted` is work, since it alone tells that the trunk clashed with the change.
 A log with no work in it did not stand still unless it was parked, and neither did one whose last work is later than now, as after a clock set back.
+
+The work of a stream may be compared with what entered the trunk while it stood still, and the stream keeps what was found; the rules are in `packages/kernel/src/comparison/trunk-comparison.ts` and `packages/kernel/src/decide/decide-trunk-comparison.ts`, and nothing sends their commands yet.
+`RecordTrunkCompared` says from which commit and up to which the trunk was read, each entry with its files, and the files that the stream changed, and the log keeps it as `TrunkCompared`.
+A file matters when the stream changed it, when the `paths` of a step not sealed yet match it, or when the instructions of such a step write its path, whole or from one of its folders on; the name alone counts only for a file in no folder.
+The event names at most `MAX_KEPT_ENTRIES` entries, those with such a file first, and of each at most `MAX_NAMED_PATHS_OF_ENTRY` of those files, and says how many entries and files it leaves out.
+A stream takes it whenever it has a plan, parked too, until it is told to stop, is divided or is in the trunk: it answers no ask, spends no attempt and changes nothing that the stream waits for.
+The comparison stays unanswered through parks, runs that fail or are cut, new plans and reviews, and a later one is joined to it: from the commit where the first began to the trunk of the last, each entry once.
+A trunk that the work was compared with before records nothing.
+
+A stream that waits with no session next, in `verifying`, `sealing`, `checking`, `assessing`, `reviewing`, `integrating`, `reverifying` or `proving`, has nobody to read the comparison, so `ReportTrunkTouchesWork` answers its ask and gives it a run.
+It is accepted only when an entry of the unanswered comparison names a file that matters, and is recorded as `StepRunForTrunkGranted`.
+The stream then waits to start a run of the step it is at, under the same attempt, which goes on from the work in its folder and never from a clean one.
+Its rounds of review start again and an authorization is held as after a clash with the trunk; a short mend that was open is closed, so its repair goes the whole way.
+No event answers a comparison yet, so it stays after that run.
 
 A stream that a part of boros stopped may be taken up once under another version of boros, by a `ResumeStream` that says `newVersionRuns`.
 The rules of the stream accept that command only when the stream is parked now for its attempts or for reviews that do not converge, its park says that the cause lies in a part of boros and under which commit of boros it stopped, and the commit that runs now is known and is another one.

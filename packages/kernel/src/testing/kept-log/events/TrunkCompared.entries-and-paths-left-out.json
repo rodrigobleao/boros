@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "id": "orders-page-event-10",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "orders-page",
+    "sequence": 10,
+    "causedBy": "orders-page-command-09",
+    "occurredAt": 1767186600000
+  },
+  "body": {
+    "type": "TrunkCompared",
+    "from": "1111111111111111111111111111111111111111",
+    "to": "4444444444444444444444444444444444444444",
+    "entries": [
+      {
+        "commit": "4444444444444444444444444444444444444444",
+        "title": "refactor: one folder for each page",
+        "paths": ["src/orders.ts"],
+        "pathsLeftOut": 3
+      }
+    ],
+    "entriesLeftOut": 12
+  }
+}

@@ -69,6 +69,8 @@ const REPEATED = [
   "ChecksToldStuck",
   "StuckChecksWentOn",
   "WorkStartLost",
+  "TrunkCompared",
+  "StepRunForTrunkGranted",
   "UrgencySaid",
   "UrgencyTakenBack",
 ] as const;

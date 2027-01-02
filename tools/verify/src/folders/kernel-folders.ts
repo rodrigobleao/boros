@@ -14,7 +14,7 @@ const KERNEL_IN_FOLDERS: PackageInFolders = {
     ["decide", "evolve"],
     ["retry"],
     ["state"],
-    ["policy"],
+    ["comparison", "policy"],
     ["plan"],
     ["envelope", "keys"],
     ["shared"],

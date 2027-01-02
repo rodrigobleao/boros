@@ -71,6 +71,8 @@ const IS_WORK: Record<StreamEvent["type"], boolean> = {
   AnalystPostponed: false,
   ReviewPostponed: false,
   ProcessesEnded: false,
+  TrunkCompared: false,
+  StepRunForTrunkGranted: false,
   WorkStartLost: false,
   ChecksSent: false,
   ChecksToldStuck: false,

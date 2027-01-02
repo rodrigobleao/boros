@@ -8,6 +8,7 @@ import {
   tellWhereOrderStands,
 } from "../../testing/order-to-go-on.ts";
 import { addressed, gaveUp } from "../../testing/telling.ts";
+import { leaveOutTrunkCompared } from "../../testing/trunk-comparisons.ts";
 import { apply, type Turn, walk } from "../../testing/walk.ts";
 import {
   isWaitingAfterGivingPlace,
@@ -38,7 +39,12 @@ function withoutWhatAnAnalystMayChange(state: StreamState): object {
       ? { ...state.movement, moved: undefined, movedSinceAnyAnalyst: undefined }
       : undefined;
   const maySay = { spentMicroUsd: undefined, forecast: undefined, ask: undefined, otherHolds: undefined };
-  return { ...leaveOutUrgency(state), ...maySay, movement, wasRequestCalledInvalid: undefined };
+  return {
+    ...leaveOutTrunkCompared(leaveOutUrgency(state)),
+    ...maySay,
+    movement,
+    wasRequestCalledInvalid: undefined,
+  };
 }
 
 function isHoldKnownIn(known: readonly Held[], { runtime, model, until }: Held): boolean {

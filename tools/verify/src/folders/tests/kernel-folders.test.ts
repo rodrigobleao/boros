@@ -12,6 +12,7 @@ const FOLDERS_WITH_THEIR_ROW = [
   { folder: "evolve", row: 2 },
   { folder: "retry", row: 3 },
   { folder: "state", row: 4 },
+  { folder: "comparison", row: 5 },
   { folder: "policy", row: 5 },
   { folder: "plan", row: 6 },
   { folder: "envelope", row: 7 },

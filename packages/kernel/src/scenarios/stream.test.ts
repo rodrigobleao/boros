@@ -7,7 +7,7 @@ import { CommitIdSchema, type ParkReason, PlanSchema } from "../plan/plan.ts";
 import { NO_USAGE } from "../plan/run.ts";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import type { StreamCommand } from "../state/commands.ts";
-import { ABSENT, isInFlight, isOver } from "../state/state.ts";
+import { ABSENT, isInFlight, isOver, type StreamState } from "../state/state.ts";
 import {
   carryingEveryPlanWhole,
   NO_REPLAN_POLICY,
@@ -18,6 +18,7 @@ import {
   withDefaultRules,
 } from "../testing/arbitraries.ts";
 import { isToldBesideWork, leaveOutUrgency } from "../testing/asked-by-nothing.ts";
+import { leaveOutTrunkCompared } from "../testing/trunk-comparisons.ts";
 import { answers, apply, askOf, lastState, type Turn, usageAt, walk } from "../testing/walk.ts";
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
@@ -28,12 +29,14 @@ const REASON_OF_A_PARK_ON_TOP_OF_ANOTHER: Partial<Record<StreamCommand["type"], 
   AfterEnded: "after_ended",
 };
 
+const leaveOutWhatIsToldBeside = (state: StreamState) => leaveOutTrunkCompared(leaveOutUrgency(state));
+
 function expectMoveOfParkedStream({ before, command, after }: Turn): void {
   expect(before.status).toBe("parked");
   const reason = REASON_OF_A_PARK_ON_TOP_OF_ANOTHER[command.type];
   if (reason !== undefined) expect(after).toMatchObject({ status: "parked", reason });
   else if (command.type === "ReplaceAfter" || isToldBesideWork(command))
-    expect(leaveOutUrgency(after)).toStrictEqual(leaveOutUrgency(before));
+    expect(leaveOutWhatIsToldBeside(after)).toStrictEqual(leaveOutWhatIsToldBeside(before));
   else expect(["ResumeStream", "AuthorizeStream"]).toContain(command.type);
 }
 

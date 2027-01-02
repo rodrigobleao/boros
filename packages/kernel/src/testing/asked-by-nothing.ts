@@ -12,6 +12,7 @@ import { isToldOfRemoteChecks, type StreamCommand, type ToldOfRemoteChecks } fro
 import { findTrunkCommitAfterEntry } from "../state/events-trunk.ts";
 import { findChecksAwaitedBy } from "../state/evolution.ts";
 import type { StreamState, StreamStatus } from "../state/state.ts";
+import { trunkComparedAt } from "./trunk-comparisons.ts";
 
 const RECORD_PLACES_A_WALK_KNOWS = 2;
 
@@ -25,6 +26,8 @@ const BESIDE_WORK_IN_A_WALK_REPEATS_EVERY = 8;
 const CHECKS_SENT_OUT_OF_PLACE_IN_A_WALK_EVERY = 16;
 const FIRST_TURN_OF_CHECKS_SENT_OUT_OF_PLACE = 4;
 const TURNS_THAT_LOSE_A_START: ReadonlySet<number> = new Set([2, 3, 6]);
+const TRUNK_COMPARED_IN_A_WALK_EVERY = 16;
+const FIRST_TURN_THAT_COMPARES_THE_TRUNK = 7;
 const PROCESSES_LEFT_AT_MOST_IN_A_WALK = 3;
 
 function processesEndedAt(turn: number): StreamCommand {
@@ -99,6 +102,8 @@ export function besideWorkAt(turn: number, state: StreamState): StreamCommand {
   const isUrgencySaid = turn % URGENCY_IN_A_WALK_EVERY === 1;
   const isOutOfPlace =
     turn % CHECKS_SENT_OUT_OF_PLACE_IN_A_WALK_EVERY === FIRST_TURN_OF_CHECKS_SENT_OUT_OF_PLACE;
+  if (turn % TRUNK_COMPARED_IN_A_WALK_EVERY === FIRST_TURN_THAT_COMPARES_THE_TRUNK)
+    return trunkComparedAt(turn);
   const areChecksSent = findChecksAwaitedBy(state) !== undefined || isOutOfPlace;
   if (TURNS_THAT_LOSE_A_START.has(turn % BESIDE_WORK_IN_A_WALK_REPEATS_EVERY)) return workStartLostAt(turn);
   if (!isUrgencySaid) return areChecksSent ? sendChecksAt(turn, state) : processesEndedAt(turn);
@@ -107,7 +112,9 @@ export function besideWorkAt(turn: number, state: StreamState): StreamCommand {
 
 export function isToldBesideWork(command: StreamCommand): boolean {
   if (isToldOfRemoteChecks(command)) return true;
-  return ["RecordProcessesEnded", "RecordWorkStartLost", "SayUrgency"].includes(command.type);
+  return ["RecordProcessesEnded", "RecordWorkStartLost", "RecordTrunkCompared", "SayUrgency"].includes(
+    command.type,
+  );
 }
 
 export function leaveOutUrgency({ urgent: _urgent, ...rest }: StreamState): StreamState {

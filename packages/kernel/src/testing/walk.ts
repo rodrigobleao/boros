@@ -10,6 +10,7 @@ import { isOwedRoundAwaited } from "../state/evolution.ts";
 import { ABSENT, hasReadingGivenPlace, isAtWork, type StreamState } from "../state/state.ts";
 import { FIRST_READING } from "../state/trunk.ts";
 import { besideWorkAt, recordAt, stuckChecksAt, trunkReports } from "./asked-by-nothing.ts";
+import { touchedByTrunkAt } from "./trunk-comparisons.ts";
 import {
   numberNoLongerAwaited,
   outOfPlaceForUnheldRound,
@@ -231,6 +232,7 @@ function noise(state: StreamState, plan: Plan, turn: number): StreamCommand[] {
     ...lateAnswers(state, turn, plan),
     ...steering(),
     ...stuckChecksAt(turn, state),
+    ...touchedByTrunkAt(state),
   ];
 }
 

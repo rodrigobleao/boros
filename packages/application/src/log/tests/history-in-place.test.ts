@@ -63,6 +63,13 @@ const eventsThatEndNoSession = [
   { type: "StreamRebased", head },
   { type: "StreamMerged", commit: head },
   { type: "ChangeRecorded", record: { address: "https://forge.test/shop/pull/7", number: 7 } },
+  {
+    type: "TrunkCompared",
+    from: "b".repeat(40),
+    to: head,
+    entries: [{ commit: head, title: "t", paths: [] }],
+  },
+  { type: "StepRunForTrunkGranted", step: 0, attempt: 1 },
   { type: "TrunkAskedAgain", gate: "verify", detail: "no" },
   { type: "TrunkPassed" },
   { type: "TrunkFailed", gate: "verify", detail: "no" },

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { trunkComparisonCommandSchemas } from "../comparison/compared-with-trunk.ts";
 import { ChangeReadSchema } from "../plan/change-read.ts";
 import { ClashingSchema } from "../plan/clashing-paths.ts";
 import { PartOfRequestSchema } from "../plan/part.ts";
@@ -305,6 +306,7 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("RecordChecksToldStuck"), ...answering, ...ChecksToldStuckSchema.shape }),
   z.object({ type: z.literal("RecordStuckChecksWentOn"), ...answering, ...StuckChecksWentOnSchema.shape }),
   z.object({ type: z.literal("RecordWorkStartLost"), ...WorkStartLostSchema.shape }),
+  ...trunkComparisonCommandSchemas,
   z.object({
     type: z.literal("ReportTrunk"),
     commit: CommitIdSchema,

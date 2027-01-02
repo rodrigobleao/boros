@@ -57,6 +57,8 @@ const WHAT_EACH_EVENT_SAYS = {
   AnalystSaidStopAtLadderEnd: "work",
   AnalystFailed: "work",
   AnalystPostponed: "wait",
+  TrunkCompared: "wait",
+  StepRunForTrunkGranted: "wait",
   ChangeAssessed: "work",
   ReviewPassed: "work",
   ReviewRejected: "work",

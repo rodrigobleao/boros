@@ -2,7 +2,7 @@ import type { PurposeReachingRemote } from "../plan/plan.ts";
 import type { Route } from "../plan/run.ts";
 import type { StreamEvent } from "./events.ts";
 import { holdOn, rememberLatestHold } from "./held.ts";
-import { type Hold, progressWithoutStatusFields } from "./progress.ts";
+import { type Hold, type Progress, progressWithoutStatusFields } from "./progress.ts";
 import type {
   AnalyzingAtLadderEnd,
   StreamState,
@@ -156,4 +156,43 @@ export function afterPutOff(
   const otherHolds = rememberLatestHold(aside, refused);
   const hold = holdOn(rememberLatestHold(otherHolds, holdOfRun), moved.route);
   return { asked: moved.route, standsInFor: moved.standsInFor, hold, otherHolds };
+}
+
+type WaitingWithNoSessionNext = StateIn<
+  "verifying" | "sealing" | "checking" | "assessing" | "reviewing" | "integrating" | "reverifying" | "proving"
+>;
+
+const HAS_NO_SESSION_NEXT: Readonly<Record<StreamState["status"], boolean>> = {
+  absent: false,
+  queued: false,
+  planning: false,
+  ready: false,
+  running: false,
+  verifying: true,
+  diagnosing: false,
+  replanning: false,
+  analyzing: false,
+  sealing: true,
+  checking: true,
+  assessing: true,
+  reviewing: true,
+  integrating: true,
+  reverifying: true,
+  proving: true,
+  stopping: false,
+  merged: false,
+  divided: false,
+  parked: false,
+  inconsistent: false,
+};
+
+export function isWaitingWithNoSessionNext(
+  state: StreamState,
+): state is StreamState & WaitingWithNoSessionNext {
+  return HAS_NO_SESSION_NEXT[state.status];
+}
+
+export function findPlannedWork(state: StreamState): Progress | undefined {
+  const work = state.status === "parked" ? state.at : state;
+  return "plan" in work ? work : undefined;
 }

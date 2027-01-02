@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { trunkComparisonEventSchemas } from "../comparison/compared-with-trunk.ts";
 import { endedReviewFields } from "../plan/change-read.ts";
 import { NamesOfPartsSchema, PartOfRequestSchema, StepsOfPartsSchema } from "../plan/part.ts";
 import { partNamedFields } from "../plan/part-of-boros.ts";
@@ -293,6 +294,7 @@ export const changeEventSchemas = [
    * this is where it is seen. It is said again only when the record is somewhere else.
    */
   z.object({ type: z.literal("ChangeRecorded"), record: PlaceSchema }),
+  ...trunkComparisonEventSchemas,
   ...trunkEventSchemas,
 ] as const;
 

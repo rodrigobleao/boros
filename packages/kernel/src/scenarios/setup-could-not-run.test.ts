@@ -76,6 +76,7 @@ async function eachStartThatMetTheFault(check: (seen: StartThatMetTheFault) => v
 function withoutWhatIsKeptBesideWork<State extends StreamState>({
   record: _record,
   urgent: _urgent,
+  comparedWithTrunk: _compared,
   ...doing
 }: State) {
   return doing;

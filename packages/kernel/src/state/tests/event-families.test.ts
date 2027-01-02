@@ -82,6 +82,8 @@ const MEMBERS_OF_EACH_FAMILY = {
     "StreamRebased",
     "StreamMerged",
     "ChangeRecorded",
+    "TrunkCompared",
+    "StepRunForTrunkGranted",
     "TrunkAskedAgain",
     "TrunkPassed",
     "TrunkFailed",

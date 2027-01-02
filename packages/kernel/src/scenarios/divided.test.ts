@@ -28,6 +28,7 @@ import {
   TWO_STEPS,
   told,
 } from "../testing/telling.ts";
+import { trunkComparedAt } from "../testing/trunk-comparisons.ts";
 import { answers, apply, DIAGNOSIS, instantAt, usageAt } from "../testing/walk.ts";
 
 const INTENT = "Sell books.";
@@ -186,6 +187,8 @@ const EVERY_COMMAND: { readonly [Type in RefusedWhenDivided]: Extract<StreamComm
   AuthorizeStream: { type: "AuthorizeStream" },
   GivePlace: { type: "GivePlace" },
   RecordChange: { type: "RecordChange", record: { address: "https://forge.test/shop/pull/7" } },
+  RecordTrunkCompared: trunkComparedAt(0),
+  ReportTrunkTouchesWork: { type: "ReportTrunkTouchesWork", ask },
   ReportTrunk: { type: "ReportTrunk", commit: SEALED, reading: 1, outcome: { kind: "passed" } },
 };
 

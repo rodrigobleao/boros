@@ -166,6 +166,8 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "StreamRebased":
     case "StreamMerged":
     case "ChangeRecorded":
+    case "TrunkCompared":
+    case "StepRunForTrunkGranted":
     case "TrunkAskedAgain":
     case "TrunkPassed":
     case "TrunkFailed":

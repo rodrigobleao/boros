@@ -46,6 +46,7 @@ import {
   onStepGates,
   onToldOfRemoteChecks,
 } from "./decide-step.ts";
+import { onTrunkCompared, onTrunkTouchesWork } from "./decide-trunk-comparison.ts";
 
 export type { Rejection } from "../state/decision.ts";
 
@@ -225,6 +226,10 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
       return onProcessesEnded(state, command);
     case "RecordWorkStartLost":
       return onWorkStartLost(state, command);
+    case "RecordTrunkCompared":
+      return onTrunkCompared(state, command);
+    case "ReportTrunkTouchesWork":
+      return onTrunkTouchesWork(state);
     case "ReportTrunk":
       return onTrunkReport(state, command);
   }

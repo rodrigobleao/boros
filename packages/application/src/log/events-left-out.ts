@@ -8,6 +8,7 @@ const EVENTS_BESIDE_WORK: ReadonlySet<StoredEvent["body"]["type"]> = new Set([
   "ChecksSent",
   "ChecksToldStuck",
   "StuckChecksWentOn",
+  "TrunkCompared",
   "UrgencySaid",
   "UrgencyTakenBack",
   "WorkStartLost",

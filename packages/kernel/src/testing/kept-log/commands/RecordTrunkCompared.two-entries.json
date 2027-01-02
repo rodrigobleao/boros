@@ -1,0 +1,18 @@
+{
+  "type": "RecordTrunkCompared",
+  "from": "1111111111111111111111111111111111111111",
+  "to": "3333333333333333333333333333333333333333",
+  "entries": [
+    {
+      "commit": "2222222222222222222222222222222222222222",
+      "title": "docs: how to start the shop",
+      "paths": ["README.md"]
+    },
+    {
+      "commit": "3333333333333333333333333333333333333333",
+      "title": "feat(prices): a price is kept in cents",
+      "paths": ["src/price.ts", "src/price.test.ts", "src/cart.ts"]
+    }
+  ],
+  "pathsOfStream": ["src/price.ts", "src/price.test.ts"]
+}

@@ -63,7 +63,13 @@ function listTriesOf(turns: readonly Turn[]) {
 
 const COUNTED_ANEW = ["ask", "lastAsk", "doubts", "unheld", "movement", "outsideTries", "refusedRound"];
 const LEFT_BY_LAST_RUN = ["session", "feedback", "interrupted", "startsClean", "spentMicroUsd"];
-const TOLD_BESIDE_ROUND = ["otherHolds", "partOfBoros", "urgent", "wasRequestCalledInvalid"];
+const TOLD_BESIDE_ROUND = [
+  "comparedWithTrunk",
+  "otherHolds",
+  "partOfBoros",
+  "urgent",
+  "wasRequestCalledInvalid",
+];
 const CHANGED_SINCE_ROUND_WAS_ASKED: ReadonlySet<string> = new Set([
   ...COUNTED_ANEW,
   ...LEFT_BY_LAST_RUN,

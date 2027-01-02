@@ -1,3 +1,4 @@
+import type { MayBeComparedWithTrunk } from "../comparison/compared-with-trunk.ts";
 import type { NamesOfParts, PartOfRequest } from "../plan/part.ts";
 import type { CauseLiesIn } from "../plan/part-of-boros.ts";
 import type { Place } from "../plan/place.ts";
@@ -224,7 +225,7 @@ type OpenedForPart = { readonly part?: PartOfRequest };
 
 type SaidUrgent = { readonly urgent?: true };
 
-export type StreamState = Doing & Recorded & OpenedForPart & SaidUrgent;
+export type StreamState = Doing & Recorded & OpenedForPart & SaidUrgent & MayBeComparedWithTrunk;
 
 export type StreamStatus = StreamState["status"];
 

@@ -21,6 +21,7 @@ import {
   start,
   told,
 } from "../../testing/telling.ts";
+import { leaveOutTrunkCompared } from "../../testing/trunk-comparisons.ts";
 import { apply, commitNumber, type Turn, walk } from "../../testing/walk.ts";
 import { MAX_SUMMARY_CHARS } from "../plan.ts";
 import { NO_USAGE } from "../run.ts";
@@ -107,6 +108,7 @@ describe("a run that says that what stops it is outside its folder, whatever hap
         isToldToGivePlace: _isToldToGivePlace,
         record: _record,
         urgent: _urgent,
+        comparedWithTrunk: _compared,
         ...asBeforeTheRun
       } = running;
       expect(whereItStopped(turn.after)).toStrictEqual({
@@ -126,7 +128,8 @@ describe("a run that says that what stops it is outside its folder, whatever hap
     await eachRunThatMetTheFault(({ running, turn, limits }) => {
       const again = apply(turn.after, { type: "ResumeStream" }, limits);
       expect(again.events).toEqual([{ type: "StreamResumed" }]);
-      const { record: _record, ...ready } = { record: undefined, ...leaveOutUrgency(again.after) };
+      const stands = leaveOutTrunkCompared(leaveOutUrgency(again.after));
+      const { record: _record, ...ready } = { record: undefined, ...stands };
       expect(ready).toStrictEqual({
         ...whereItStopped(turn.after),
         partOfBoros: undefined,

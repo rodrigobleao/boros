@@ -156,5 +156,6 @@ export function withoutWhatAnswerChanges(state: StreamState): object {
     partOfBoros: undefined,
     wasRequestCalledInvalid: undefined,
     urgent: undefined,
+    comparedWithTrunk: undefined,
   };
 }
