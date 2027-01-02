@@ -115,7 +115,11 @@ export class MemoryRepository {
   }
 
   holdSameFiles(one: CommitId, other: CommitId): boolean {
-    const [files, others] = [this.filesOf(one), this.filesOf(other)];
+    return this.isHolding(other, this.filesOf(one));
+  }
+
+  isHolding(commit: CommitId, files: Files): boolean {
+    const others = this.filesOf(commit);
     return files.size === others.size && [...files].every(([path, content]) => others.get(path) === content);
   }
 
@@ -194,6 +198,13 @@ export class MemoryRepository {
       : (this.madeAgain.get(key) ?? this.commit(files, onto, this.titleOf(was)));
     this.madeAgain.set(key, made);
     if (made !== first) this.firstMadeAs.set(made, first);
+    return made;
+  }
+
+  makeJoinedCommit(was: CommitId, files: Files, onto: CommitId): CommitId {
+    const key = `${was} joined on ${onto}`;
+    const made = this.madeAgain.get(key) ?? this.commit(files, onto, this.titleOf(was));
+    this.madeAgain.set(key, made);
     return made;
   }
 

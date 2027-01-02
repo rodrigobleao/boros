@@ -7,7 +7,7 @@ export type MovableBranch = SealsOfCommits & { head: CommitId };
 
 export function moveBranchToReplayed(
   branch: MovableBranch,
-  { commits }: Extract<Replay, { readonly kind: "replayed" }>,
+  { commits }: Pick<Extract<Replay, { readonly kind: "replayed" }>, "commits">,
 ): void {
   for (const { was, made } of commits) {
     keepSealOfReplayedCommit(branch, was, made);

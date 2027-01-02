@@ -43,7 +43,7 @@ export async function readTrunksAndSendNothing({
   return bringTrunkFromRemote(repository, trunk, remote, retries, REMOTE_LIMITS, told);
 }
 
-export function refuseToTakeOtherStreamAlong(
+function refuseToTakeOtherStreamAlong(
   { repository, stream, leftovers }: StreamUnderMove,
   move: { readonly head: string; readonly trunk: string },
 ): Promise<void> {

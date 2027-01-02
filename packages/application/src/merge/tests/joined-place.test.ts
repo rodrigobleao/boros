@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { joinChangesOfBothSides } from "../joined-place.ts";
+import {
+  canJoinedPlacesBeRead,
+  cutLinesAroundPlace,
+  joinChangesOfBothSides,
+  LINES_SHOWN_AROUND_JOINED_PLACE,
+} from "../joined-place.ts";
 
 const LINES_AT_THE_LIMIT = 1_000;
 
@@ -131,5 +136,48 @@ describe("a place that is never joined", () => {
     ).toEqual(CANNOT_BE_JOINED);
     expect(joinChangesOfBothSides({ base: [], trunk: overLimit, stream: [] })).toEqual(CANNOT_BE_JOINED);
     expect(joinChangesOfBothSides({ base: [], trunk: [], stream: overLimit })).toEqual(CANNOT_BE_JOINED);
+  });
+});
+
+describe("the joined places of a clash", () => {
+  const places = [
+    { base: "b", trunk: "tt", stream: "sss", result: "rrrr" },
+    { base: "", trunk: "t", stream: "", result: "rrrr" },
+  ];
+
+  it.each([
+    { maxChars: 14, canBeRead: false },
+    { maxChars: 15, canBeRead: true },
+    { maxChars: 16, canBeRead: true },
+  ])(
+    "count the base, both sides and the result of each, and may be read up to $maxChars characters: $canBeRead",
+    ({ maxChars, canBeRead }) => {
+      expect(canJoinedPlacesBeRead(places, maxChars)).toBe(canBeRead);
+    },
+  );
+});
+
+describe("the lines of a joined file around a place", () => {
+  const SHOWN = LINES_SHOWN_AROUND_JOINED_PLACE;
+  const linesNamed = (side: string, count: number) =>
+    Array.from({ length: count }, (_, index) => `${side} ${index + 1}\n`);
+
+  it.each([
+    { around: "one fewer than are shown", count: SHOWN - 1, left: 0 },
+    { around: "as many as are shown", count: SHOWN, left: 0 },
+    { around: "one more than are shown", count: SHOWN + 1, left: 1 },
+  ])("are the nearest ones on each side when there are $around", ({ count, left }) => {
+    const [before, after] = [linesNamed("before", count), linesNamed("after", count)];
+    const file = [...before, "trunk\n", "stream\n", ...after];
+    expect(cutLinesAroundPlace(file, { from: count, until: count + 2 })).toEqual({
+      before: before.slice(left).join(""),
+      after: after.slice(0, count - left).join(""),
+    });
+  });
+
+  it("are none before a place at the start of a file, and none after one at its end", () => {
+    const file = ["one\n", "two\n", "three"];
+    expect(cutLinesAroundPlace(file, { from: 0, until: 1 })).toEqual({ before: "", after: "two\nthree" });
+    expect(cutLinesAroundPlace(file, { from: 2, until: 3 })).toEqual({ before: "one\ntwo\n", after: "" });
   });
 });

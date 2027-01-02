@@ -15,6 +15,7 @@ import {
   sayRefused,
 } from "../testing/orders-into-trunk.ts";
 import {
+  first,
   onCommit,
   openShopOfStreams,
   type ShopOfStreams,
@@ -215,6 +216,29 @@ describe("a trunk that loses the commit under a stream between its reading and i
       expect(await shop.headOfSecond()).toBe(ofSecond);
     },
   );
+});
+
+describe("a trunk that loses the commit under a stream whose clash is about to be joined", () => {
+  const catalogue = (map: string, globe: string) =>
+    `the first book\n${map}\n${globe}\nan atlas\nthe last book\n`;
+
+  it("has nothing joined with what it holds then", async () => {
+    const ofFirst = await shop.sealStep(first, { "model.txt": "a book\n" });
+    const own = await shop.sealStep(second, { "catalogue.txt": catalogue("two maps", "a globe") });
+    const beside = await shop.sealStep(third, { "catalogue.txt": catalogue("a map", "two globes") });
+    await shop.putSecond(own, onCommit(ofFirst));
+    await boros.putOwnCommitsOnTopOf(shop.project, third, beside, onCommit(ofFirst));
+    await shop.git(["update-ref", TRUNK, await boros.streamHead(shop.project, third)]);
+    const ofSecond = await shop.headOfSecond();
+    watchGit({
+      before: `case "$*" in *" merge-tree "*) "$REAL_GIT" -C '${shop.project.repository}' update-ref ${TRUNK} ${beside} ;; esac`,
+    });
+
+    const wish = { answer: { kind: "joined" }, maxCharsOfPlaces: 1_000 } as const;
+    const order = boros.putOnTopOfTrunk(shop.project, second, ofSecond, wish);
+    await expect(order).rejects.toThrow(sayRefused(second, ofFirst));
+    expect(await shop.headOfSecond()).toBe(ofSecond);
+  });
 });
 
 describe("a stream that was never put on another", () => {

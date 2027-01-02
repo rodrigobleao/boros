@@ -35,6 +35,7 @@ export { BOROS_TOKEN_PREFIX, BOROS_TOKEN_RANDOM_CHARS, KEY_KINDS, type KeyKind }
 export { findFirstRefusedNameInAfter, findNameInAfterReachingReplaced } from "./plan/after.ts";
 export {
   type Clashing,
+  ClashingSchema,
   countAndNameClashingPaths,
   MAX_NAMED_CLASHING_PATHS,
 } from "./plan/clashing-paths.ts";

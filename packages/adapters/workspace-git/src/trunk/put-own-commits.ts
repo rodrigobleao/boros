@@ -14,11 +14,12 @@ import {
 } from "./heads-of-own-work.ts";
 import { backOnBranch, makeOwnCommitsAgainOn, mustBeOnBranch, type Retries } from "./rebase.ts";
 
-export type StreamToMove = BranchOfStream & {
+export type StreamInItsFolder = BranchOfStream & {
   readonly checkout: Bound;
-  readonly trunk: CommitId;
   readonly retries: Retries;
 };
+
+export type StreamToMove = StreamInItsFolder & { readonly trunk: CommitId };
 
 type PlaceForVerified = { readonly verified: CommitId; readonly place: CommitId };
 
@@ -31,7 +32,7 @@ type HeadOnPlace = {
 type MoveOfBranch<Answer> = { readonly to: CommitId; readonly answer: Answer };
 
 async function moveBranchInOneStep<Answer>(
-  { repository, branch, checkout, retries }: StreamToMove,
+  { repository, branch, checkout, retries }: StreamInItsFolder,
   findMoveFrom: (head: CommitId) => Promise<MoveOfBranch<Answer>>,
 ): Promise<Answer> {
   let said = "";
@@ -46,7 +47,15 @@ async function moveBranchInOneStep<Answer>(
   throw new Error(`The branch ${branch} could not be moved, and not for a conflict. Git said: ${said}`);
 }
 
-async function putFolderOnBranch({ checkout, branch }: StreamToMove): Promise<void> {
+export async function moveBranchBetweenCommits(
+  stream: StreamInItsFolder,
+  { from, to }: { readonly from: CommitId; readonly to: CommitId },
+): Promise<void> {
+  await moveBranchInOneStep(stream, async (head) => ({ to: head === from ? to : head, answer: undefined }));
+  await putFolderOnBranch(stream);
+}
+
+async function putFolderOnBranch({ checkout, branch }: StreamInItsFolder): Promise<void> {
   await backOnBranch(checkout, branch);
   await mustBeOnBranch(checkout, branch);
 }

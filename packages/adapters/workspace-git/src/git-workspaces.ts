@@ -6,10 +6,8 @@ import { keptCandidateOf, renewedOf } from "./candidate/candidate.ts";
 import { branchHead, checkoutAt, commitWhereCheckoutLeftTrunk, restoreLink } from "./candidate/checkout.ts";
 import { bringBack, isShelved, shelve } from "./candidate/shelf.ts";
 import { answerMovesInTurn, bindIntegration, type MoveOfStream } from "./integrate.ts";
-import { compareWithApprovedCommit } from "./reading/approved-change.ts";
 import { changeSince } from "./reading/changes.ts";
 import { exportOf, exportTree } from "./reading/export.ts";
-import { listFilesChangedSince } from "./reading/files-changed.ts";
 import { marksLeftIn } from "./reading/marks.ts";
 import { isTreeOfPassedFiles, keepPassedFiles } from "./reading/passed-files.ts";
 import { keepReviewedCommit } from "./reading/reviewed.ts";
@@ -21,7 +19,7 @@ import { type Bound, git, gitOutput, hasBranchNamed, inside, outputInside, trunk
 import { removeFolder } from "./shared/remove.ts";
 import { queueOperationsByRepository } from "./shared/repository-turns.ts";
 import { compareWorkWithTrunk } from "./trunk/comparison-with-trunk.ts";
-import { answerFromHeldTrunk } from "./trunk/held-trunk.ts";
+import { answerFromHeldTrunk, answerFromKeptCommits } from "./trunk/held-trunk.ts";
 import { answerOffersAtRemote } from "./trunk/offer.ts";
 import { onTrunkOf } from "./trunk/on-trunk.ts";
 import { listLinesAddedByStream, takeCandidateWithPatch } from "./trunk/own-change.ts";
@@ -56,6 +54,7 @@ export class GitWorkspaces implements Workspaces {
   private readonly inTurn = queueOperationsByRepository();
   private readonly offers = answerOffersAtRemote((project) => this.repositoryReady(project));
   private readonly heldTrunk = answerFromHeldTrunk((project) => this.repositoryReady(project));
+  private readonly keptCommits = answerFromKeptCommits((project) => this.repositoryReady(project));
 
   /**
    * `workspacesDir` is the folder that holds one workspace per stream. `retries` says how a rebase
@@ -257,10 +256,9 @@ export class GitWorkspaces implements Workspaces {
   listMovesOldestFirst = this.heldTrunk.listMovesOldestFirst;
   findCommitOnTrunk = this.heldTrunk.findCommitOnTrunk;
   listPathsChangedOnTrunk = this.heldTrunk.listPathsChangedOnTrunk;
-  compareWithApprovedChange: Workspaces["compareWithApprovedChange"] = (project, commits) =>
-    this.repositoryReady(project).then(() => compareWithApprovedCommit(project, commits));
-  filesChangedSince: Workspaces["filesChangedSince"] = (project, commits) =>
-    this.repositoryReady(project).then(() => listFilesChangedSince(project.repository, commits));
+  compareWithApprovedChange = this.keptCommits.compareWithApprovedChange;
+  filesChangedSince = this.keptCommits.filesChangedSince;
+  readJoinedPlaces = this.keptCommits.readJoinedPlaces;
   compareWithTrunk: Workspaces["compareWithTrunk"] = async (project, stream, known) =>
     compareWorkWithTrunk(await this.findAsLeft(project, stream), known, await this.trunkHead(project));
   offer = this.offers.offer;

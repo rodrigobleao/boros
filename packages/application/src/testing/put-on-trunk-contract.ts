@@ -1,6 +1,7 @@
 import type { CommitId, StreamId } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { describeEntryOfBatch } from "./entry-of-batch-contract.ts";
+import { describeJoiningClashes } from "./joined-clash-contract.ts";
 import { describePuttingOwnCommits } from "./own-commits-contract.ts";
 import { describeStreamsOnOtherStreams } from "./stream-on-another-contract.ts";
 import { describePuttingWorkOnTrunk } from "./work-on-trunk-contract.ts";
@@ -138,6 +139,7 @@ export function describePuttingOnTrunk(name: string, make: MakeWorkspaces): void
   describeStreamsInTheTrunkAlready(name, make);
   describeFoldersOfStreamsPutThere(name, make);
   describePuttingOwnCommits(name, make);
+  describeJoiningClashes(name, make);
   describeEntryOfBatch(name, make);
   describeStreamsOnOtherStreams(name, make);
 }

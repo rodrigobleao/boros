@@ -1,9 +1,11 @@
 import type {
+  AnswerOfJoining,
+  ClashJoined,
   PlaceForStream,
   ProjectConfig,
   PutOnTrunkOutcome,
-  RebasedStream,
   RoundOwed,
+  WishToJoinClash,
   Workspaces,
 } from "@boros/application";
 import type { CommitId, IntegrationOutcome, StreamId } from "@boros/kernel";
@@ -16,21 +18,20 @@ import {
   type EntryOfBatchOutcome,
   judgeBatchAgainstTrunk,
 } from "./trunk/entry-of-batch.ts";
+import {
+  answerWhereBranchIs,
+  findJoiningOfBranch,
+  rebaseOrJoinOnTrunk,
+  type StreamBehindTrunk,
+} from "./trunk/joined-clash.ts";
 import { offeredBranch } from "./trunk/offer.ts";
 import {
+  moveBranchBetweenCommits,
   putOwnCommitsOnPlace,
   type StreamToMove,
   takeStreamBackToOwnCommits,
 } from "./trunk/put-own-commits.ts";
-import {
-  answerClash,
-  backOnBranch,
-  type ClashWithTrunk,
-  findTrunkCommitUnderOwnRebase,
-  mustBeOnBranch,
-  type Retries,
-  rebaseOn,
-} from "./trunk/rebase.ts";
+import { backOnBranch, type Retries } from "./trunk/rebase.ts";
 import {
   markRemoteBranchAt,
   pushToRemote,
@@ -44,7 +45,6 @@ import { followRemoteOfProject } from "./trunk/trunk-reading.ts";
 import {
   readTrunksAndSendNothing,
   readTrunkUnderStreamAlone,
-  refuseToTakeOtherStreamAlong,
   type TrunkUnderStream,
 } from "./trunk/trunk-under-stream.ts";
 import { type Leftovers, release } from "./workspaces/release.ts";
@@ -82,6 +82,8 @@ type MovesOfStreams = Pick<
   "integrate" | "putOnTopOfTrunk" | "putOwnCommitsOnTopOf" | "takeBackToOwnCommits" | "moveTrunkToLastOfBatch"
 >;
 
+type RebasedStream = Extract<PutOnTrunkOutcome, { readonly kind: "rebased" }>;
+
 type InTrunk = Extract<PutOnTrunkOutcome, { readonly kind: "in_trunk" }>;
 
 type StreamBesideTrunk = {
@@ -91,10 +93,11 @@ type StreamBesideTrunk = {
   readonly checkout: Bound;
 };
 
-type StandingAgainstTrunk =
+type StandingAgainstTrunk<Joined extends ClashJoined> =
   | { readonly kind: "on_top"; readonly under: TrunkUnderStream; readonly checkout: Bound }
   | { readonly kind: "left_behind"; readonly checkout: Bound }
   | RebasedStream
+  | AnswerOfJoining<Joined>
   | InTrunk;
 
 /** A stream that is in the trunk gives back what it worked in, and the answer is that it merged. */
@@ -154,26 +157,6 @@ async function mustHoldItsWork(at: Integration, head: CommitId): Promise<void> {
 }
 
 /**
- * The answer for a stream whose branch is not at the commit that passed the gates: where it is now,
- * for the gates to judge it there. They read the folder, so it is made sure first that the folder
- * holds that commit and nothing else. When it does not, the order fails, and nothing is judged.
- */
-async function backToTheGates(
-  integration: Integration,
-  checkout: Bound,
-  verified: CommitId,
-): Promise<RebasedStream> {
-  await mustBeOnBranch(checkout, integration.leftovers.branch);
-  const head = await branchHead(integration.repository, integration.leftovers.branch);
-  const onto = await findTrunkCommitUnderOwnRebase(checkout, {
-    verified,
-    head,
-    trunk: branchRef(integration.trunk),
-  });
-  return { kind: "rebased", head, ...(onto === undefined ? {} : { onto }) };
-}
-
-/**
  * The order may be given twice. Given again after the stream got in, it finds the commit in the
  * trunk and no workspace, since the workspace is given back then. With no workspace and the commit
  * not in the trunk, the workspace was lost, and there is nothing to take there.
@@ -182,12 +165,17 @@ async function findStreamBesideTrunk(
   integration: Integration,
   verified: CommitId,
   trunk: CommitId,
+  isJoiningAsked = false,
 ): Promise<StreamBesideTrunk | InTrunk> {
   const { repository, checkout } = integration;
   if (!checkout) {
     if (await isAncestor(repository, verified, trunk)) return { kind: "in_trunk", commit: verified };
     throw new Error(`The workspace of the stream ${integration.stream} is missing.`);
   }
+  const stream = bindStreamBehindTrunk(integration, checkout);
+  const joining = isJoiningAsked ? undefined : await findJoiningOfBranch(stream, verified);
+  if (joining && !(await isAncestor(repository, joining.head, trunk)))
+    await moveBranchBetweenCommits(stream, { from: joining.head, to: joining.from });
   // The folder is made right before anything reads or writes it. Nothing is decided by where it is:
   // a git that a dead boros left running may move it at any moment, and never the branch.
   await backOnBranch(checkout, integration.leftovers.branch);
@@ -199,68 +187,61 @@ async function findStreamBesideTrunk(
   return { kind: "beside_trunk", trunk, head, checkout };
 }
 
-async function judgeStreamAgainstTrunk(
+async function judgeStreamAgainstTrunk<Joined extends ClashJoined>(
   integration: Integration,
   verified: CommitId,
   leavesTrunkUnsent: boolean,
-): Promise<StandingAgainstTrunk> {
+  wish: WishToJoinClash<Joined> | undefined,
+): Promise<StandingAgainstTrunk<Joined>> {
   // why: what the owner or another boros put in the remote is then where a stream that was left behind goes, in one move and not two; held by "reads the remote before it is put on top of a trunk that left it behind, and so goes on what the remote holds"
   const under = await readTrunkUnderStreamAlone(integration, leavesTrunkUnsent);
-  const standing = await findStreamBesideTrunk(integration, verified, under.trunk);
+  const standing = await findStreamBesideTrunk(integration, verified, under.trunk, wish !== undefined);
   if (standing.kind !== "beside_trunk") return standing;
   const { trunk, head, checkout } = standing;
   // The branch moved after it was verified, as when a process died right after a rebase.
   // What is there now did not pass the gates, so it goes back to them instead of into the trunk.
-  if (head !== verified) return backToTheGates(integration, checkout, verified);
+  if (head !== verified)
+    return answerWhereBranchIs(bindStreamBehindTrunk(integration, checkout), verified, wish);
   if (await isAncestor(integration.repository, trunk, head)) return { kind: "on_top", under, checkout };
   return { kind: "left_behind", checkout };
 }
 
-async function rebaseStreamOnTrunk(
-  integration: Integration,
-  checkout: Bound,
-  verified: CommitId,
-): Promise<RebasedStream | ClashWithTrunk> {
-  const outcome = await rebaseOn(
-    checkout,
-    integration.leftovers.branch,
-    branchRef(integration.trunk),
-    integration.retries,
-    (move) => refuseToTakeOtherStreamAlong(integration, move),
-  );
-  if (outcome.kind === "rebased") return backToTheGates(integration, checkout, verified);
-  return answerClash(outcome.paths);
-}
-
-async function integrateStream<Owed extends RoundOwed = never>(
+async function integrateStream<Owed extends RoundOwed, Joined extends ClashJoined>(
   integration: Integration,
   verified: CommitId,
   roundOwed?: Owed,
-): Promise<IntegrationOutcome | Owed> {
-  const standing = await judgeStreamAgainstTrunk(integration, verified, roundOwed !== undefined);
+  wish?: WishToJoinClash<Joined>,
+): Promise<IntegrationOutcome | Owed | AnswerOfJoining<Joined>> {
+  const standing = await judgeStreamAgainstTrunk(integration, verified, roundOwed !== undefined, wish);
   if (standing.kind === "in_trunk") return inTheTrunk(integration, standing.commit);
-  if (standing.kind === "rebased") return standing;
+  if (standing.kind === "rebased" || standing.kind === "joined") return standing;
   if (standing.kind === "on_top") {
     const moved = await moveTrunkToVerified(integration, verified, standing.under, roundOwed);
     if (moved === true) return inTheTrunk(integration, verified);
     if (moved !== false) return moved;
   }
-  return rebaseStreamOnTrunk(integration, standing.checkout, verified);
+  return rebaseOrJoinOnTrunk(bindStreamBehindTrunk(integration, standing.checkout), verified, wish);
 }
 
-async function putStreamOnTopOfTrunk(
+async function putStreamOnTopOfTrunk<Joined extends ClashJoined>(
   integration: Integration,
   verified: CommitId,
-): Promise<PutOnTrunkOutcome> {
-  const standing = await judgeStreamAgainstTrunk(integration, verified, true);
+  wish?: WishToJoinClash<Joined>,
+): Promise<PutOnTrunkOutcome | AnswerOfJoining<Joined>> {
+  const standing = await judgeStreamAgainstTrunk(integration, verified, true, wish);
   if (standing.kind === "on_top") return { kind: "on_top" };
-  if (standing.kind === "left_behind") return rebaseStreamOnTrunk(integration, standing.checkout, verified);
+  if (standing.kind === "left_behind")
+    return rebaseOrJoinOnTrunk(bindStreamBehindTrunk(integration, standing.checkout), verified, wish);
   return standing;
 }
 
+function bindStreamBehindTrunk(integration: Integration, checkout: Bound): StreamBehindTrunk {
+  const { repository, stream, retries, leftovers, project } = integration;
+  return { repository, stream, retries, branch: leftovers.branch, checkout, project };
+}
+
 function bindStreamToMove(integration: Integration, checkout: Bound, trunk: CommitId): StreamToMove {
-  const { repository, retries, leftovers } = integration;
-  return { repository, retries, branch: leftovers.branch, checkout, trunk };
+  return { ...bindStreamBehindTrunk(integration, checkout), trunk };
 }
 
 async function putOwnCommitsOnTop(
@@ -297,12 +278,12 @@ async function moveTrunkToBatch(integration: Integration, verified: CommitId): P
 }
 
 export function answerMovesInTurn(moveInTurn: MoveInTurn): MovesOfStreams {
-  const enterTrunk: Workspaces["integrate"] = (project, stream, verified, roundOwed) =>
-    moveInTurn(project, stream, (integration) => integrateStream(integration, verified, roundOwed));
+  const enterTrunk: Workspaces["integrate"] = (project, stream, verified, roundOwed, wish) =>
+    moveInTurn(project, stream, (integration) => integrateStream(integration, verified, roundOwed, wish));
   return {
     integrate: enterTrunk,
-    putOnTopOfTrunk: (project, stream, verified) =>
-      moveInTurn(project, stream, (integration) => putStreamOnTopOfTrunk(integration, verified)),
+    putOnTopOfTrunk: (project, stream, verified, wish) =>
+      moveInTurn(project, stream, (integration) => putStreamOnTopOfTrunk(integration, verified, wish)),
     putOwnCommitsOnTopOf: (project, stream, verified, place) =>
       moveInTurn(project, stream, (integration) => putOwnCommitsOnTop(integration, verified, place)),
     takeBackToOwnCommits: (project, stream) => moveInTurn(project, stream, takeStreamBack),

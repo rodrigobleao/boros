@@ -69,7 +69,7 @@ function listKindsOfMessages(messages: readonly string[]): string[] {
   return kinds;
 }
 
-async function readBytesOfObject(merging: Bound, object: string): Promise<Buffer> {
+export async function readBytesOfObject(merging: Bound, object: string): Promise<Buffer> {
   const name = await outputInside(merging, ["unpack-file", object]);
   return readFile(join(merging.workTree, name));
 }

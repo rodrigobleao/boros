@@ -1,14 +1,15 @@
 import type { CommitId, EffectId, NamedLine, StreamId } from "@boros/kernel";
-import type { RoundOwed } from "../merge/way-onto-trunk.ts";
+import type { ClashJoined, OrderToIntegrate, RoundOwed } from "../merge/way-onto-trunk.ts";
 import type { CodeMapRequest, MarkLeft, SealLabel, WorkspaceRef, Workspaces } from "../ports.ts";
 import { oneLine } from "../shared/text.ts";
 import { type MemoryCandidate, MemoryCandidates } from "./memory-candidates.ts";
 import { listFilesAsMap } from "./memory-code-map.ts";
 import { compareStreamsWithTrunkInMemory } from "./memory-comparison-with-trunk.ts";
 import { putFileInFolder, takeFileFromFolder } from "./memory-file-modes.ts";
+import { answerFromCommitsInMemory } from "./memory-kept-commits.ts";
 import { listMarksInClashingFiles } from "./memory-marks.ts";
 import { MemoryOwnChanges } from "./memory-own-changes.ts";
-import type { HeadsOfOwnWork } from "./memory-own-commits.ts";
+import type { BranchOfOwnCommits } from "./memory-own-commits.ts";
 import { listMarkedInCommits, putWorkOnTrunkInMemory, replantInMemory } from "./memory-put-on-trunk.ts";
 import { changeBetween, type Files, MemoryPassedFiles, MemoryRepository } from "./memory-repository.ts";
 import { answerWayOntoTrunkInMemory } from "./memory-way-onto-trunk.ts";
@@ -16,9 +17,7 @@ import { listPathsOfSealInMemory } from "./paths-of-seal.ts";
 import { findStepsBehindLinesInMemory } from "./steps-behind-lines.ts";
 
 /** What the repository knows of the workspace of a stream, besides the files in its folder. */
-type Workspace = {
-  /** The commit that the branch of the stream is at. */
-  head: CommitId;
+type Workspace = BranchOfOwnCommits & {
   /** The ask of the last seal: asked again under it, the step is not committed again. */
   sealed?: number;
   /** The candidate that is kept: the one of the newest round of gates, until a seal commits it. */
@@ -29,9 +28,6 @@ type Workspace = {
   marked: readonly string[];
   /** What the folder held when the stream was shelved, until something that needs the folder brings it back. */
   shelf?: Files | undefined;
-  readonly steps: Map<CommitId, number | undefined>;
-  readonly asks: Map<CommitId, number | undefined>;
-  readonly headsOfOwnWork: HeadsOfOwnWork;
   messageOfLastSeal?: string;
 };
 
@@ -49,6 +45,7 @@ export class MemoryWorkspaces {
   private readonly reviewed = new Set<CommitId>();
   readonly passedFiles = new MemoryPassedFiles(this.repository);
   private readonly candidates = new MemoryCandidates(this.repository);
+  readonly keptCommits = answerFromCommitsInMemory(this.repository);
   readonly compareWithTrunk = compareStreamsWithTrunkInMemory(this.repository, this.streams, (stream) =>
     this.heldIn(MemoryWorkspaces.refOf(stream).path),
   );
@@ -148,7 +145,8 @@ export class MemoryWorkspaces {
     const found = this.found(stream);
     if (found) return found;
     const { trunk } = this.repository;
-    const created = { head: trunk, marked: [], steps: new Map(), asks: new Map(), headsOfOwnWork: new Map() };
+    const ofCommits = { steps: new Map(), asks: new Map(), headsOfOwnWork: new Map(), joinings: new Map() };
+    const created = { head: trunk, marked: [], ...ofCommits };
     this.streams.set(stream, created);
     this.hold(stream, this.repository.filesOf(trunk));
     return created;
@@ -293,9 +291,11 @@ export class MemoryWorkspaces {
     this.folders.delete(MemoryWorkspaces.folderOfCopy(stream));
   }
 
-  integrate<Owed extends RoundOwed>(stream: StreamId, verified: CommitId, roundOwed?: Owed) {
-    const outcome = this.wayOntoTrunk.moveBranchOnTrunk(stream, verified);
-    if (outcome.kind === "rebased" || outcome.kind === "conflict") return outcome;
+  integrate<Owed extends RoundOwed, Joined extends ClashJoined>(...order: OrderToIntegrate<Owed, Joined>) {
+    const [project, stream, verified, roundOwed, wish] = order;
+    const outcome = this.wayOntoTrunk.moveBranchOnTrunk(project, stream, verified, wish);
+    if (outcome.kind === "rebased" || outcome.kind === "conflict" || outcome.kind === "joined")
+      return outcome;
     const havePassed = this.passedFiles.isSameAsPassedFiles(stream, verified);
     if (outcome.kind === "on_top" && roundOwed && !havePassed) return roundOwed;
     if (outcome.kind === "on_top") this.repository.trunk = verified;

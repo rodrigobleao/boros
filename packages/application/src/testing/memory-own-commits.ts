@@ -1,5 +1,5 @@
 import type { CommitId, StreamId } from "@boros/kernel";
-import type { PlaceForStream, PutOnTrunkOutcome } from "../merge/way-onto-trunk.ts";
+import type { PlaceForStream, PutOnTrunkOutcome, WorkJoinedOnTrunk } from "../merge/way-onto-trunk.ts";
 import type { MemoryRepository } from "./memory-repository.ts";
 import { type MovableBranch, moveBranchToReplayed } from "./memory-trunk-entry.ts";
 
@@ -11,7 +11,10 @@ type PlaceOnOtherStream = {
 
 export type HeadsOfOwnWork = Map<CommitId, PlaceOnOtherStream | undefined>;
 
-export type BranchOfOwnCommits = MovableBranch & { readonly headsOfOwnWork: HeadsOfOwnWork };
+export type BranchOfOwnCommits = MovableBranch & {
+  readonly headsOfOwnWork: HeadsOfOwnWork;
+  readonly joinings: Map<CommitId, WorkJoinedOnTrunk>;
+};
 
 type OrderToPutOwnCommits = { readonly verified: CommitId; readonly place: PlaceForStream };
 

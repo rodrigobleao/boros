@@ -2597,7 +2597,7 @@ Its work is put on top of the trunk as it is now, as changes that no commit hold
 An agent settles them in the next attempt of the last step, told what happened.
 `joinChangesOfBothSides`, in `packages/application/src/merge/joined-place.ts`, is the rule by which a program may join one place where git stopped: when no line of the common base was changed or deleted by both sides, it keeps both changes in the order of the base, those of the trunk first where both added lines at one point.
 It joins nothing where several equal lines leave in doubt whether both touched the same one, where a line with no end would have another after it, in a file that both sides created, or in a place over its limit of lines; no use case calls it yet.
-`joinWorkWithTrunk`, in `packages/adapters/workspace-git/src/trunk/join-work.ts`, joins by that rule all the work of a stream that clashes with a commit of the trunk, or none of it: it makes the commits of the stream again on that commit, moves no branch, and is not reached from the port yet.
+`joinWorkWithTrunk`, in `packages/adapters/workspace-git/src/trunk/join-work.ts`, joins by that rule all the work of a stream that clashes with a commit of the trunk, or none of it: it makes the commits of the stream again on that commit, moves no branch, and is reached by the orders `integrate` and `putOnTopOfTrunk` when they ask for it, which no use case does yet.
 It finds each place by comparing the versions that git names, and takes it only when the file that git wrote for the clash holds the same lines with its marks at those places, so a mark that a file holds as its own text is never taken for one of git.
 It joins nothing when a file that clashed is named in `generated`, is no UTF-8 text, was moved, deleted or created by both, or changed its mode or kind, or when the commits made again end with other files than the whole work joined at once.
 The report of the clash names the files that git could not put together, those that a program makes included, measured on the whole work of the stream against the trunk that refused it, or on the commit that clashed when the whole work clashes in no file.
@@ -3189,6 +3189,15 @@ From that answer `judgeMend`, in `packages/kernel/src/plan/mend.ts`, says whethe
 A new file that is binary, or no plain file, is taken for no test.
 Both are asked about the mend of a refusal over few lines, as "Checks that run where the remote is" says.
 
+And the workspaces tell what a joining did, by `readJoinedPlaces`, given the joined head, the commit it was made from and the trunk commit it stands on.
+Of each joined place, in the order of the paths and of the lines, it answers the path, the line in the joined file, the lines of the base, what the trunk and what the stream made of them, the result, and up to `LINES_SHOWN_AROUND_JOINED_PLACE` lines of the joined file before it and after it.
+Of each joined file it answers the subjects of the commits of the trunk that changed it since the commit that the stream started from, the newest first, up to `MAX_SUBJECTS_OF_JOINED_FILE`, with how many there were; a subject that is no text is said to be unreadable and never left out.
+A commit that the trunk took through a merge is named itself, and the merge is named too only when both its sides changed the file.
+It joins the work again by the function that joined it and answers only when that makes the same head, so nothing about the places is kept beside the commits, and the answer is the same after a death and wherever the branch and the trunk are by then.
+It changes no branch, no name and no file of a workspace.
+A commit that the repository does not hold, and a head that is not what that joining makes or that no place was joined in, fail with a sentence that names the commit: it never answers that there was nothing to read.
+No use case asks it yet.
+
 A stream whose work is never to enter the trunk can be discarded, by the operation `discard` of the port of the workspaces.
 It gives back the same as a stream that entered, whatever a boros that died left of it: its folder and what the repository knows of that folder, the copy and the patch that its gates read, its branch, and every name that the repository keeps of the stream.
 The trunk stays where it is, no other stream is touched, and the same stream made ready again starts from the trunk as it is then.
@@ -3345,6 +3354,18 @@ Everything boros knows is in the store, so the process may be killed and started
   Nothing a git that was left behind does can then put the branch where no boros meant it to be, and there is nothing half done to give up.
   The answer `rebased`, and `StreamRebased` in the log, name in `onto` the trunk commit under the new head only when making the commits of the verified commit again on that trunk commit gives exactly that head: `onto` promises that boros made the head, and it is left out for a branch that something else moved, for a commit added on top or put in its place, and whenever this is in doubt, as when the trunk was moved back since.
 
+- `integrate` and `putOnTopOfTrunk` take a wish that a clash be joined, with the most characters that the joined places may have in all, counting of each the base, what each side made of it and the result.
+  Without it they answer as ever, in types too; with it, a clash that can be joined moves the branch and the folder to the joined commits and answers `joined`: the new head, the commit it was made `from`, the trunk commit it stands `onto`, and how many files were joined with the first of them named.
+  The trunk and the remote are not touched, and a clash that cannot be joined, that is over that limit, or that is in no file of the whole work, since a later commit took it back, is answered as ever with everything left as it was.
+  A joined head passed no gate and no review, so an order that names the commit it was made from never answers it as `rebased` and never lets it in: one that asks for joining gets the same `joined` again, also once the trunk moved on, and one that does not takes the joining back.
+
+- Taking a joining back has no order of its own, so nothing can die between it and what follows: `integrate`, `putOnTopOfTrunk` or `putOwnCommitsOnTopOf`, given with no wish for the commit that the joining was made from, first puts the branch and the folder back at that commit and then goes on as ever.
+  A joined head that the trunk holds already is not taken back.
+  An order that names the joined head takes it as any other commit, and a later clash of it may be joined again.
+
+- What was joined is written in one commit under `refs/boros/joined/`, which keeps the commit that the joining was made from within reach, before the branch moves in one step, so a boros that dies between the two joins again and one that dies after it finds the answer there.
+  The next joining replaces it, and keeps beside it only the joining that made the head it starts from, so a stream that was joined twice can be taken back one joining at a time; the name goes with the others of the stream when the stream ends.
+
 - A stream can be put on top of another that is not in the trunk yet, with `putOwnCommitsOnTopOf`, which names a commit or the trunk, and `takeBackToOwnCommits` gives it back the commit it had before, with its folder.
   Only its own commits go: those that its branch had before it was ever put on another stream, so none of them is of a stream that was under it, wherever it goes next.
   They are made again beside the branch by the attributes of those commits alone, so the same commits on the same place are the same commit, and the branch goes to them in one move, as above.
@@ -3355,10 +3376,10 @@ Everything boros knows is in the store, so the process may be killed and started
   What stood on another stream is forgotten there last, once the folder follows, when the stream was taken back or was put on a commit that the trunk holds: it is a branch like any other then, and so is one whose other stream entered meanwhile.
   Taking back changes nothing of a branch like any other, not even loose work.
 
-- `integrate` and `putOnTopOfTrunk` fail for a stream that stands on a commit of another stream that the trunk does not hold, and the error names the stream and that commit.
+- `integrate` and `putOnTopOfTrunk` fail for a stream that stands on a commit of another stream that the trunk does not hold, with a wish that a clash be joined as without one, and the error names the stream and that commit.
   Nothing judged the middle of a batch at the remote, and a rebase of its whole branch would take the commits of the other streams for its own.
   They read that from the same heads under `refs/boros/own-work/`, whatever commit was verified and also for a commit that boros did not put there, after the trunk was read from the remote and before anything is sent or the folder is touched, so a refusal changes nothing and comes again when the order is given again.
-  A trunk that moves between its reading and its move is judged again right before the rebase, and the order then fails the same way when it no longer holds the commit under the stream; the folder may have been put on its branch by then, with what was loose in it gone.
+  A trunk that moves between its reading and its move is judged again right before the rebase, and again before a clash is joined, and the order then fails the same way when it no longer holds the commit under the stream; the folder may have been put on its branch by then, with what was loose in it gone.
   Once the trunk holds that commit, or the stream was taken back or put on the trunk with its own commits, both orders do what they do for any stream.
 
 - A commit that boros did not put there, on top of another stream that is not in the trunk, makes `putOwnCommitsOnTopOf` and `takeBackToOwnCommits` fail with the branch left where it is: the work on it would be lost or taken for that of the other.
@@ -3502,6 +3523,8 @@ These ports each have one contract suite, which the adapter and the fake of the 
 - the workspaces: `describeWorkspaces`
   Its part `describePuttingOnTrunk` holds `putOnTopOfTrunk`, which reads the trunk from the remote and puts the branch of a stream on top of it without entering: the trunk stays where the remote has it, the workspace stays with the stream, and nothing is sent to the remote or withdrawn from it.
   It answers that the verified commit is on top already, the head that the branch is at when that is another one, with the trunk commit it was put `onto` when boros made it, the clash as `integrate` tells it, or that the trunk already holds the branch; no use case calls it yet.
+  Its part `describeJoiningClashes` holds the wish of `integrate` and `putOnTopOfTrunk` that a clash be joined, and how a joining is taken back; no use case asks for it yet.
+  Its part `describeReadingJoinedPlaces` holds `readJoinedPlaces`, which tells from the commits alone what a joining did; no use case asks it yet.
   Its part `describePuttingOwnCommits` holds `putOwnCommitsOnTopOf` and `takeBackToOwnCommits`, which put a stream on another and take it back; they read the trunk from the remote, enter nothing and send nothing, and no use case calls them yet.
   Its part `describeEntryOfBatch` holds `moveTrunkToLastOfBatch`, and the entry of each stream of the batch after it.
   Its part `describeStreamsOnOtherStreams` holds that `integrate` and `putOnTopOfTrunk` refuse a stream that stands on another that is not in the trunk and change nothing, and what they answer once it stands on none.
@@ -3514,6 +3537,6 @@ One more suite belongs to no port: `describeHolderOfCommands`, for whatever hold
 Three adapters pass it: `sandbox-srt`, by the settings it writes and in the real sandbox; `runtime-claude`, in two runs and in one session; and `container-docker`, by the arguments that Docker is given, in one round and in two.
 
 So a use case that works against the world in memory is not contradicted by git, by GitHub, by the database, by the processes of the machine or by the commands of a project.
-The repository in memory is simpler than git in three things, and a test that needs the difference belongs with the real adapter: two changes clash there when they are to the same file, where git looks at the lines, a file moved there only when it says the same at its new path, where git also takes one that says nearly the same, and only `filesChangedSince` sees the mode or kind of a file, which is lost when work is put on a newer trunk.
+The repository in memory is simpler than git in three things, and a test that needs the difference belongs with the real adapter: two changes clash there when they are to the same file, where git looks at the lines, and when they touch in no line are joined there as one place that is the whole file, a file moved there only when it says the same at its new path, where git also takes one that says nearly the same, and only `filesChangedSince` sees the mode or kind of a file, which is lost when work is put on a newer trunk.
 
 `docs/adr/0009-effects-run-at-least-once.md` has the reasons and the case that led to the last rule.

@@ -139,9 +139,9 @@ export { type ChangeRecord, type ChangeRecords, describeParkReason } from "./mer
 export { type CheckOnTrunk, CheckOnTrunkSchema } from "./merge/check-on-trunk.ts";
 export type { EntryBatchKeeper } from "./merge/entry-batch.ts";
 export { type PositionInEntryLine, positionsInEntryLine } from "./merge/entry-line.ts";
-export { type JoinedPlace, joinChangesOfBothSides, type PlaceOfClash } from "./merge/joined-place.ts";
+export * from "./merge/joined-place.ts";
 export type { ComparisonWithTrunk, EntryOfTrunk, FileMove, FilesOfTrunk } from "./merge/reader-of-trunk.ts";
-export type { PlaceForStream, PutOnTrunkOutcome, RebasedStream, RoundOwed } from "./merge/way-onto-trunk.ts";
+export type * from "./merge/way-onto-trunk.ts";
 export {
   listWhatWaitsForOwner,
   listWhatWaitsInEveryProject,
@@ -243,7 +243,7 @@ export {
   type FileOfChange,
   type LineOfChange,
 } from "./review/approved-comparison.ts";
-export type { CandidateAndCommitBefore } from "./review/reader-of-changes.ts";
+export type * from "./review/reader-of-changes.ts";
 export { reviewBriefOf } from "./review/review-brief.ts";
 export { RUN_VERDICT_JSON_SCHEMA, RunVerdictSchema } from "./runs/run-answer.ts";
 export { findJobsToldStuckNow } from "./sending/jobs-told-stuck.ts";

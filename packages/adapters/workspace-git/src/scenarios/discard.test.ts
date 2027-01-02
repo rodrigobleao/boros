@@ -20,6 +20,7 @@ const label = { ask: 1, step: 0, attempt: 1, title: "Add a file" };
 const BRANCH = "refs/heads/boros/stream-1";
 const EVERY_NAME = [
   "refs/boros/candidate/boros/stream-1",
+  "refs/boros/joined/boros/stream-1",
   "refs/boros/own-work/boros/stream-1",
   "refs/boros/passed/boros/stream-1",
   "refs/boros/replanted/boros/stream-1",
@@ -72,6 +73,7 @@ async function leaveEverythingOfStream(): Promise<void> {
   await boros.export(project, first, commit);
   await boros.keepFilesPassedByRemoteChecks(project, first, commit);
   await gitOutput(repository, ["update-ref", "refs/boros/shelved/boros/stream-1", commit]);
+  await gitOutput(repository, ["update-ref", "refs/boros/joined/boros/stream-1", commit]);
 }
 
 describe("a stream that is discarded with everything a stream can have", () => {

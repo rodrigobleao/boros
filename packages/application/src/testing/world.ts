@@ -12,7 +12,7 @@ import type { EffectRef, ReviewVerdict, RunEnding, RunReport, RunRequest } from 
 import type { SaySession } from "../agent/vendor-runtime.ts";
 import { refuseUnheldGateInContainer } from "../gates/gate-request.ts";
 import type { EndingOfRound, GateRunner } from "../gates/gate-runner.ts";
-import type { AnswerToIntegrate, OrderToIntegrate, RoundOwed } from "../merge/way-onto-trunk.ts";
+import type { AnswerToIntegrate, ClashJoined, OrderToIntegrate, RoundOwed } from "../merge/way-onto-trunk.ts";
 import type {
   AgentRuntime,
   CodeMap,
@@ -30,7 +30,6 @@ import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, DIAGNOSED, DONE, endingOf, endingOfAnswer, type FakeEnding, ONE_STEP } from "./endings.ts";
 import { FakeKeeperOfLostRuns } from "./fake-keeper-of-lost-runs.ts";
 import { type OnGate, type OnRound, RememberedGates } from "./gate-rounds.ts";
-import { answerComparisonsInMemory, answerFilesChangedInMemory } from "./memory-approved-comparison.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryTrunkOffers } from "./memory-trunk-offers.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
@@ -118,7 +117,6 @@ export class FakeWorld
 
   static readonly commit = MemoryRepository.idOf;
 
-  /** The commit that the trunk is at. */
   get trunk(): CommitId {
     return this.memory.repository.trunk;
   }
@@ -151,8 +149,9 @@ export class FakeWorld
     this.memory.pathsChangedBySeal(stream, ask);
   stepsThatWroteLines: Workspaces["stepsThatWroteLines"] = async (_, stream, judged, lines) =>
     this.memory.stepsThatWroteLines(stream, judged, lines);
-  compareWithApprovedChange = answerComparisonsInMemory(this.memory.repository);
-  filesChangedSince = answerFilesChangedInMemory(this.memory.repository);
+  compareWithApprovedChange = this.memory.keptCommits.compareWithApprovedChange;
+  filesChangedSince = this.memory.keptCommits.filesChangedSince;
+  readJoinedPlaces = this.memory.keptCommits.readJoinedPlaces;
   export = async (_project: ProjectConfig, stream: StreamId, candidate: CommitId) => {
     this.candidates.copied(stream, candidate);
     return this.memory.export(stream, candidate);
@@ -307,12 +306,13 @@ export class FakeWorld
     return commit;
   }
 
-  async integrate<Owed extends RoundOwed = never>(...order: OrderToIntegrate<Owed>): AnswerToIntegrate<Owed> {
-    const [, stream, verified, roundOwed] = order;
-    const [scripted, before] = [this.onIntegrate(stream), this.trunk];
+  async integrate<Owed extends RoundOwed = never, Joined extends ClashJoined = never>(
+    ...order: OrderToIntegrate<Owed, Joined>
+  ): AnswerToIntegrate<Owed, Joined> {
+    const [scripted, before] = [this.onIntegrate(order[1]), this.trunk];
     if (scripted) return scripted;
-    const outcome = this.memory.integrate(stream, verified, roundOwed);
-    if (this.trunk !== before) this.log.push(`merge ${stream}`);
+    const outcome = this.memory.integrate(...order);
+    if (this.trunk !== before) this.log.push(`merge ${order[1]}`);
     return outcome;
   }
 }

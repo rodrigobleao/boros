@@ -69,7 +69,7 @@ async function readChangeSinceTrunk(
   return files.map(readFileOfChange);
 }
 
-async function isMissingInRepository(repository: string, commit: CommitId): Promise<boolean> {
+export async function isMissingInRepository(repository: string, commit: CommitId): Promise<boolean> {
   const asked = ["cat-file", "-e", commit];
   const { ok, status, output } = await git(repository, asked);
   if (ok) return false;
