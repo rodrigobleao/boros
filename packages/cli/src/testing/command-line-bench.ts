@@ -1,7 +1,14 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Application, type ProjectConfig, ProjectConfigSchema } from "@boros/application";
+import {
+  type Application,
+  giveOrderToDrain,
+  giveOrderToGoOn,
+  giveOrderToPause,
+  type ProjectConfig,
+  ProjectConfigSchema,
+} from "@boros/application";
 import { type TestApplication, testApplication } from "@boros/application/testing";
 import { InstantSchema, StreamIdSchema } from "@boros/kernel";
 import { afterEach, beforeEach, vi } from "vitest";
@@ -76,6 +83,9 @@ function dullAnswers(app: Application): PartsOfCommandLine {
     commitOf: () => undefined,
     compose: () => app,
     doctor: async () => 0,
+    giveOrderToDrain,
+    giveOrderToGoOn,
+    giveOrderToPause,
     initiate: async () => 0,
     listTroublesKeptIn: () => [],
     loadAccess: () => ({ tokens: [] }),
@@ -133,6 +143,9 @@ function recordCallsOfParts(calls: Call[], parts: PartsOfCommandLine): PartsOfCo
     commitOf: parts.commitOf,
     compose: recorded("compose", parts.compose),
     doctor: recorded("doctor", parts.doctor),
+    giveOrderToDrain: recorded("giveOrderToDrain", parts.giveOrderToDrain),
+    giveOrderToGoOn: recorded("giveOrderToGoOn", parts.giveOrderToGoOn),
+    giveOrderToPause: recorded("giveOrderToPause", parts.giveOrderToPause),
     initiate: recorded("initiate", parts.initiate),
     listTroublesKeptIn: recorded("listTroublesKeptIn", parts.listTroublesKeptIn),
     loadAccess: recorded("loadAccess", parts.loadAccess),

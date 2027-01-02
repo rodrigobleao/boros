@@ -48,6 +48,7 @@ import {
   carriedOutWhileVersionIsHeld,
   refusedWhileVersionIsHeld,
 } from "./held-command.ts";
+import { COMMANDS_THAT_HOLD_BACK, type PartsThatHoldBack } from "./hold-back.ts";
 import type { initiate } from "./init.ts";
 import type { Opening } from "./installed.ts";
 import { type sayKeptCommit, sayResult } from "./orders.ts";
@@ -57,6 +58,8 @@ import type { listLinesOfProjectStatus } from "./status.ts";
 export type Invocation = {
   readonly command: string | undefined;
   readonly argument: string | undefined;
+  readonly wordsAfterCommand: readonly string[];
+  readonly all: boolean;
   readonly dataDir: string;
   readonly projectFiles: readonly string[];
   readonly policyFile: string | undefined;
@@ -71,7 +74,7 @@ export type Invocation = {
   readonly tokenName: string | undefined;
 };
 
-export type PartsOfCommandLine = {
+export type PartsOfCommandLine = PartsThatHoldBack & {
   readonly addToken: typeof addToken;
   readonly backup: typeof backup;
   readonly chooseTrunkFollowedWhileServing: typeof chooseTrunkFollowedWhileServing;
@@ -224,6 +227,7 @@ const COMMANDS_OF_PROJECT: ReadonlyMap<string, CommandOfProject> = new Map(
       if (head.kind !== "read") return answerUnreadableValue(head);
       return giveOrderToStream(handed, { type: "AuthorizeStream", head: head.value });
     }),
+    ...COMMANDS_THAT_HOLD_BACK,
     run: refusedWhileVersionIsHeld(async ({ asked, opening, parts, say }) => {
       await parts.workUntilToldToStop(opening.open(), asked.dataDir, asked.wait, parts.waitForSignalToStop());
       return sayEachLine(say, await parts.overview(opening.open()));

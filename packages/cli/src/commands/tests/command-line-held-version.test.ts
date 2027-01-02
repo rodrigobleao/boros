@@ -50,6 +50,9 @@ const WORDS_OF_REFUSED: ReadonlyMap<string, readonly string[]> = new Map([
   ["resume", ["resume", CANCELLED]],
   ["authorize", ["authorize", ABOVE_AUTONOMY]],
   ["run", ["run"]],
+  ["drain", ["drain"]],
+  ["pause", ["pause"]],
+  ["go", ["go"]],
 ]);
 
 const WORDS_OF_CARRIED_OUT: ReadonlyMap<string, readonly string[]> = new Map([

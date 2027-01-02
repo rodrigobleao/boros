@@ -398,9 +398,23 @@ trunk in one session.
   no issue, sends no notice, takes no backup and looks for no newer commit; in place of a pass, it reads
   the work that waits. The runs and gates that were under way go on. Once it proved itself, the same
   process works and takes orders, and the order that was refused can be sent again. The log of the service
-  says when this begins and ends. `boros submit`, `cancel`, `resume`, `authorize` and `run` are refused
-  too: they record nothing, end no work, and say to ask again in some minutes. When no service runs any
-  more, `boros service install` ends the trial. Every other command works as before.
+  says when this begins and ends. `boros submit`, `cancel`, `resume`, `authorize`, `drain`, `pause`,
+  `go` and `run` are refused too: they record nothing, end no work, and say to ask again in some
+  minutes. When no service runs any more, `boros service install` ends the trial. Every other command
+  works as before.
+- **Taking nothing new, and going on.** Two orders hold work back, for the project that `--project`
+  names or, with `--all` beside it, for the whole installation of the data folder. `boros drain` starts
+  no stream that has not started: those that have go on to their end, their entry into the trunk
+  included, and the others wait. `boros drain books maps` lets those two start all the same, with what
+  they come after. `boros pause` lets nothing go on: it ends the runs and the gates under way, keeps
+  their work and spends no attempt. `boros go` lifts the order, and the work goes on where it was, in
+  the order it had; when an order of the other scope still holds it, `go` says which and how to lift
+  that one. They differ from `boros stop`, which holds nothing back, so the next boros starts again what
+  it ended, and from `boros cancel`, which ends one stream for good unless it is taken up again: under
+  these two no stream changes its state. An order stays until `boros go`, through a restart and an
+  update of boros, and a drain and a pause of one scope take the place of each other. A `boros serve`,
+  or a `boros run --wait`, in another process obeys within a second or so. Under a pause a plain `boros
+  run` ends at once, and under a drain once the last stream that goes on has ended.
 - **Going back from an update.** `boros put-back --project <project.json>`, with the `--data` and
   `--policy` of the installation, puts the folder of boros back at the commit that its last update left.
   The `boros doctor` of that version looks at the installation first: when it finds that it cannot work

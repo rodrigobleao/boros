@@ -348,6 +348,7 @@ It does four things, and each rule below is written there once.
   The entry point also hands in the timer of the next wake, which ends a wait on effects under way too: a stream that stopped for a reason outside its work is taken up again at its instant, also while the run of another stream goes on.
   A timer whose wait ended for another reason is let go, so that none keeps the process alive once the work is over.
   `boros run` stops the first time nothing is left to do, `boros run --wait` sleeps until a runtime on hold takes work again, an effect that failed is tried again, the rehearsal of a stopped queue is due, or a notice of it or of a drain that ended its work is to be tried again, and `boros serve` waits for that or for something new, until it is closed.
+  While an order to drain or to pause stands, `boros run --wait` waits for its end too, also when nothing else would wake it, and works again at once when the orders changed between its last pass and the wait, by `packages/cli/src/service/wait-of-run.ts`.
   While work waits for room on the disk of the data folder, the next look at the disk, a minute later, is one more instant to wake at.
   While the queue of a project is stopped, the instant at which its next rehearsal is due is another, unless a drain or a pause holds that rehearsal back, and so is the one at which a notice of the stop that was not taken is tried again.
   The next try of the notice of a drain that ended its work, when it was not taken, is one too.
@@ -363,7 +364,8 @@ It does four things, and each rule below is written there once.
   A pass that ends as boros closes may have looked at nothing, or left what it found to the next boros, so it did not end well; one with a failure still ends as failed.
 
 Work that is asked while other work is under way does not wait for it.
-The boros that serves raises a signal after each command that its API took, after its inbox took a request in, and when the end of its log, which it reads every second, has moved: a command of the command line is written to the store by a process of its own, which tells the boros that serves nothing else.
+The boros that serves raises a signal after each command that its API took, after its inbox took a request in, and when the end of its log or the orders to drain and to pause, which `watchTheLog`, in `packages/cli/src/service/log-watch.ts`, reads every second in one reading, have changed: a command of the command line is written to the store by a process of its own, which tells the boros that serves nothing else, and an order moves no log.
+What boros writes itself moves the log as well, and costs one more look at most.
 The work that is under way then looks at once at what is new.
 The next wake ends its wait on the effects under way as well, by the timer that the entry point hands in, so what is due at an instant does not wait for an effect to end.
 The effects of one stream are still carried out one after the other, in the order they were asked for, and those of different streams at the same time, but for the ones that put a stream on top of the trunk and check it there: of the streams of one project that are ready to enter, only the first of their line has them carried out.
@@ -374,7 +376,8 @@ An effect that ends while a pass reads the store is followed by another pass at 
 What a stream asked for after an effect that waits for its next try waits behind it, as the reading of the trunk waits behind the notice that the stream is in it.
 A notice of the end of a stream that waits for its next try is given up once the stream is taken up again: told later it would say nothing, and the work that follows does not wait for it.
 A stream that is still over keeps its notice: one in the trunk that is told what was read of the trunk after it, and a parked one that is cancelled while the notice waits, which then says that it was cancelled.
-`boros run` has no such signal: it looks again each time an effect ends and when the next wake comes.
+`boros run --wait` has the same watch of the store, and its signal.
+A plain `boros run` has no such signal: it looks again each time an effect ends and when the next wake comes.
 
 ## The API
 
@@ -1625,7 +1628,10 @@ For each stop of the queue of a project one notice goes to the address in `notic
 
 The owner of an installation may order that nothing new starts, in one project or in all of them, and lift that order again.
 "Keeping the work" says how an order is kept, and what holds for a project when the installation has one too.
-No command gives an order yet.
+`boros drain`, `boros pause` and `boros go` give and lift one from the command line, by `packages/cli/src/commands/hold-back.ts`, and no route of the API does.
+They say which order it was, since when one stood already, and what they left going on, waiting or ended, as `giveOrderToDrain`, `giveOrderToPause` and `giveOrderToGoOn` of the application answer it.
+The streams are counted under every order that reaches them, so one that a pause of the installation holds is not said to go on under a drain of its project.
+`boros go` lifts the order of its own scope alone, and names each other one that still holds the work, with the command that lifts it.
 
 Under a drain no stream starts that has not started, but for the ones that the drain names and what they come after, however far back.
 
@@ -3259,7 +3265,7 @@ Work that cannot begin by then ends the process, for the service to start it aga
 A trial that cannot be read is not taken for one that is closed: a held version stays held, and a boros that starts and cannot read whether it is on trial does not start, and says why.
 When the hold begins and when it ends is said once on the error output, and the hold is no pass, so the watch of the passes does not count it.
 A held version that is told to end closes like any other.
-The command line is held as the API is: `boros submit`, `cancel`, `resume`, `authorize` and `run`, which write to the store beside the API, are refused before the store is opened, so they record nothing, end no work and change no table, and every other command works as before.
+The command line is held as the API is: `boros submit`, `cancel`, `resume`, `authorize`, `drain`, `pause`, `go` and `run`, which write to the store beside the API, are refused before the store is opened, so they record nothing, end no work and change no table, and every other command works as before.
 Each command says beside itself which of the two it is, in `command-table.ts` or `command-line.ts` of `packages/cli/src/commands`, and one that does not say it does not compile.
 
 What launchd starts is neither boros nor the judge, but the launcher of the service, one small file that `boros service install` copies from `packages/cli/src/service/service-launcher.ts` into the data folder, as `service-launcher.mts`.
@@ -3596,7 +3602,7 @@ The file outlives the process, and a boros that starts leaves the instant of the
 When it cannot be written, that is told as a trouble and stops no work, and the next pass that ends well tries again.
 `readWhenLastPassEndedWell`, in `packages/cli/src/service/last-good-pass.ts`, is the one reader: it answers the instant, that there is none, or that the file cannot be read and why.
 
-Closing a boros takes up no new work, waits for what is short and under way, and only then closes the store and frees the lock: a commit, a push, a merge, a notice or a transaction ends and is recorded, and so do the reading of the inbox, the look for a daily reading, the look for issues to read, the watch of the log, the backup and the look at its own trunk, so nothing asks the projects, the inbox or the store for them after it.
+Closing a boros takes up no new work, waits for what is short and under way, and only then closes the store and frees the lock: a commit, a push, a merge, a notice or a transaction ends and is recorded, and so do the reading of the inbox, the look for a daily reading, the look for issues to read, the watch of the log and the orders, the backup and the look at its own trunk, so nothing asks the projects, the inbox or the store for them after it.
 The wait for a run, a round of gates or the checks at the remote is given up at once, since those outlive boros: nothing is recorded of it, no failure, no attempt and no trouble, and the next boros finds them and goes on from there.
 The last write of the open troubles is waited for too, after all of that and before the lock is freed.
 The work is watched until then, so a boros that is stuck as it closes ends too.

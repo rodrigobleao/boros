@@ -17,6 +17,9 @@ export const READ_OR_STEER_COMMANDS: ReadonlySet<string> = new Set([
   "resume",
   "authorize",
   "stop",
+  "drain",
+  "pause",
+  "go",
   "put-back",
   "backup",
 ]);

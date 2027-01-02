@@ -1,4 +1,4 @@
-import type { WorkStore } from "@boros/application";
+import { giveOrderToDrain, giveOrderToGoOn, giveOrderToPause, type WorkStore } from "@boros/application";
 import { MemoryStore, RecordedTroubles, TEST_PROJECT, testApplication } from "@boros/application/testing";
 import { describe, expect, it } from "vitest";
 import { RequestSchema, submit } from "../../commands/commands.ts";
@@ -47,6 +47,42 @@ describe("the watch of the end of the log", () => {
 
       await order(app, "pens");
       await waitOnTheClockUntil(() => moved === 2);
+    } finally {
+      await watch.stop();
+    }
+  });
+
+  it.each([
+    ["the installation", { kind: "installation" } as const],
+    [
+      "the project",
+      {
+        kind: "project",
+        origin: { organization: TEST_PROJECT.organization, project: TEST_PROJECT.id },
+      } as const,
+    ],
+  ])("tells once of an order of %s that another process gave, changed and lifted", async (_what, scope) => {
+    const app = testApplication({});
+    await order(app, "books");
+    const other = testApplication({ store: app.store });
+    let moved = 0;
+    const watch = watchTheLog(app, POLL_MS, () => {
+      moved += 1;
+    });
+    try {
+      await afterAPaceOf(POLL_MS, waitOnTheClockUntil);
+      const giveEachOrder = [
+        () => giveOrderToPause(other, scope),
+        () => giveOrderToDrain(other, scope, []),
+        () => giveOrderToGoOn(other, scope),
+      ];
+      for (const [before, give] of giveEachOrder.entries()) {
+        expect(moved).toBe(before);
+        await give();
+        await waitOnTheClockUntil(() => moved === before + 1);
+        await afterAPaceOf(POLL_MS, waitOnTheClockUntil);
+      }
+      expect(moved).toBe(giveEachOrder.length);
     } finally {
       await watch.stop();
     }

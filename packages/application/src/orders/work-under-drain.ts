@@ -11,7 +11,7 @@ import type { StandingDrain } from "./what-holds-back.ts";
 
 export type WorkUnderDrain = { readonly isOver: boolean; readonly streamsWaiting: number };
 
-function isOriginInScope(scope: ScopeOfOrder, origin: Origin): boolean {
+export function isOriginInScope(scope: ScopeOfOrder, origin: Origin): boolean {
   if (scope.kind === "installation") return true;
   return nameProjectWithOrganization(scope.origin) === nameProjectWithOrganization(origin);
 }

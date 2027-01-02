@@ -1,4 +1,13 @@
-import { quotasOf, reportOn, streamOf, summaryOver, tellWhatIssuesCameTo } from "@boros/application";
+import {
+  giveOrderToDrain,
+  giveOrderToGoOn,
+  giveOrderToPause,
+  quotasOf,
+  reportOn,
+  streamOf,
+  summaryOver,
+  tellWhatIssuesCameTo,
+} from "@boros/application";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { backup, rehearse, restore } from "../backups/backup.ts";
 import type { OutputsOfCommandLine } from "../commands/command-line.ts";
@@ -56,6 +65,9 @@ it("gives the command line the words, the outputs and every part of this machine
         commitOf,
         compose,
         doctor,
+        giveOrderToDrain,
+        giveOrderToGoOn,
+        giveOrderToPause,
         initiate,
         listTroublesKeptIn,
         loadAccess,

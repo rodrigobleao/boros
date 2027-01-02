@@ -139,14 +139,19 @@ export {
   type WaitingInProject,
 } from "./notifications/waiting-for-owner.ts";
 export { type DrainEndedNotice, DrainEndedNoticeSchema } from "./orders/drain-notice.ts";
+export { type AnswerToDrain, giveOrderToDrain } from "./orders/drain-work.ts";
 export * from "./orders/give-order.ts";
+export { type AnswerToGo, giveOrderToGoOn } from "./orders/go-on.ts";
 export {
+  MAX_STREAMS_NAMED_BY_DRAIN,
   OrderIdSchema,
   type OrderToHoldBack,
   type OrderToHoldBackKeeper,
   readOrderToHoldBack,
   type ScopeOfOrder,
 } from "./orders/order-to-hold-back.ts";
+export { type LogAndOrdersSeen, lookAtLogAndOrders } from "./orders/orders-seen.ts";
+export { nameScope } from "./orders/tell-drains-that-ended.ts";
 export { readWhatHoldsBackProject, type WhatHoldsBackProject } from "./orders/what-holds-back.ts";
 export { type AnswerToPause, giveOrderToPause } from "./pauses/pause-work.ts";
 export type {

@@ -85,7 +85,7 @@ async function writeNoticeIfStillDue(
   };
 }
 
-function nameScope(scope: ScopeOfOrder): string {
+export function nameScope(scope: ScopeOfOrder): string {
   return scope.kind === "installation" ? "the installation" : `the project ${scope.origin.project}`;
 }
 

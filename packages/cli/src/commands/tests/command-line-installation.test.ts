@@ -19,6 +19,8 @@ const SAID_OF_PROBLEMS = ["problem: books is not in the trunk", "problem: tea ca
 
 const NOTHING_NAMED = {
   argument: undefined,
+  wordsAfterCommand: [],
+  all: false,
   dataDir: `${process.cwd()}/.boros`,
   projectFiles: [],
   policyFile: undefined,
@@ -40,6 +42,7 @@ const wordsOfEveryOption = (bench: CommandLineBench) => [
 ];
 
 const everyOptionNamed = (bench: CommandLineBench) => ({
+  all: false,
   dataDir: bench.dataDir,
   projectFiles: ["missing.json", "gone.json"],
   policyFile: "policy.yaml",
@@ -77,7 +80,7 @@ describe("boros doctor", () => {
     expect(bench.calls).toStrictEqual([
       [
         "doctor",
-        { ...everyOptionNamed(bench), command: "doctor", argument: undefined },
+        { ...everyOptionNamed(bench), command: "doctor", argument: undefined, wordsAfterCommand: [] },
         expect.any(Function),
       ],
     ]);
@@ -109,7 +112,12 @@ describe("boros service", () => {
       [
         "service",
         "install",
-        { ...everyOptionNamed(bench), command: "service", argument: "install" },
+        {
+          ...everyOptionNamed(bench),
+          command: "service",
+          argument: "install",
+          wordsAfterCommand: ["install"],
+        },
         machine,
       ],
     ]);
@@ -123,7 +131,7 @@ describe("boros service", () => {
       [
         "service",
         "status",
-        { ...NOTHING_NAMED, command: "service", argument: "status" },
+        { ...NOTHING_NAMED, command: "service", argument: "status", wordsAfterCommand: ["status"] },
         expect.objectContaining({ platform: "a machine of a test" }),
       ],
     ]);
@@ -155,7 +163,7 @@ describe("boros put-back", () => {
       [
         "putRuntimeBack",
         bench.app,
-        { ...given, command: "put-back", argument: undefined },
+        { ...given, command: "put-back", argument: undefined, wordsAfterCommand: [] },
         expect.any(Function),
       ],
       ...said("commit 0123456789 runs from now on, in /runtime"),

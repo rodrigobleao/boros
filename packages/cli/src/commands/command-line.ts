@@ -12,8 +12,9 @@ import {
   parseJsonOfFile,
   restoreBackupOfProjects,
 } from "./command-table.ts";
-import { printUsageAndRefuse } from "./given.ts";
+import { printUsageAndRefuse, refuseWithSentence } from "./given.ts";
 import { type CommandThatAnswersForTrial, carriedOutWhileVersionIsHeld } from "./held-command.ts";
+import { COMMANDS_THAT_HOLD_BACK } from "./hold-back.ts";
 import { Opening } from "./installed.ts";
 import { sayTroublesOfInstalledService } from "./service-troubles.ts";
 
@@ -24,6 +25,7 @@ export type OutputsOfCommandLine = {
 
 const OPTIONS_OF_COMMAND_LINE = {
   data: { type: "string" },
+  all: { type: "boolean", default: false },
   project: { type: "string", multiple: true },
   policy: { type: "string" },
   wait: { type: "boolean", default: false },
@@ -43,11 +45,13 @@ export function readInvocation(words: readonly string[]): Invocation {
     allowPositionals: true,
     options: OPTIONS_OF_COMMAND_LINE,
   });
-  const [command, argument] = positionals;
+  const [command, ...wordsAfterCommand] = positionals;
   const dataDir = resolve(values.data ?? DEFAULT_DATA_DIR);
   return {
     command,
-    argument,
+    argument: wordsAfterCommand[0],
+    wordsAfterCommand,
+    all: values.all,
     dataDir,
     projectFiles: values.project ?? [],
     policyFile: values.policy,
@@ -96,6 +100,8 @@ async function carryOutInvocation(
 ): Promise<number> {
   const { asked, parts } = handed;
   const { command, dataDir, policyFile, listen } = asked;
+  if (command !== undefined && asked.all && !Object.hasOwn(COMMANDS_THAT_HOLD_BACK, command))
+    return refuseWithSentence(`--all: ${command} does not take it, and only drain, pause and go do`);
   const commandOfNoProject = COMMANDS_OF_NO_PROJECT.get(command);
   if (commandOfNoProject) return await commandOfNoProject.carryOutUnlessHeld(handed);
   const projects = asked.projectFiles.map(readProjectFile);

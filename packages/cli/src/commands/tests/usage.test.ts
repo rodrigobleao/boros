@@ -85,6 +85,18 @@ describe("the usage text", () => {
     );
   });
 
+  it("says what drain, pause and go do, how they differ from stop and cancel, and how long an order stays", () => {
+    expect(USAGE.replace(/\s+/g, " ")).toContain(
+      " stop end the runs and the gates under way; the next run starts them again drain [<stream>...] [--all] start no stream that has not started: those that have go on to their end, their entry into the trunk included, and the others wait; the streams named here start all the same, with what they come after; for the project, or with --all for the whole installation of the data folder; unlike cancel, it ends and parks no stream pause [--all] let nothing go on, in the project or with --all in the whole installation: the runs and the gates under way are ended as stop ends them, with their work kept and no attempt spent; unlike after stop, no run and no serve starts them again before boros go go [--all] lift the order to drain or to pause of the project, or with --all the one of the installation: the work goes on where it was, in the order it had; such an order stays until boros go, through a restart and an update of boros, and a drain and a pause take the place of each other cancel <stream> [--why <text>] ",
+    );
+  });
+
+  it("says that a run that waits also waits for an order to be lifted", () => {
+    expect(USAGE.replace(/\s+/g, " ")).toContain(
+      "go on when it takes work again, and, while an order to drain or to pause stands, for the boros go that lifts it status ",
+    );
+  });
+
   it("says what put-back goes back to, what it ends and what a boros started by hand needs", () => {
     expect(USAGE.replace(/\s+/g, " ")).toContain(
       " put-back go back to the version of boros that its last update from its own trunk replaced, when the doctor of that version says that it can work here; the commit given up is not tried again, and a newer one is; the boros that works in the data folder is ended, for the service to start it again, and the runs and the gates under way go on; one that was started by hand has to be started again by hand; the service that service install made goes back by itself from a version that did not prove itself backup <folder>",

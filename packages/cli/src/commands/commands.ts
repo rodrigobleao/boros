@@ -57,6 +57,7 @@ import { showWhyParked } from "../reports/why-parked.ts";
 import { DailyReadings } from "../service/daily-readings.ts";
 import { takeDataFolderToWork } from "../service/data-folder-at-work.ts";
 import { ReadingsInTurn } from "../service/readings-in-turn.ts";
+import { NO_WAIT, startWaitOfRun } from "../service/wait-of-run.ts";
 import { startWakeTimer, Wakes } from "../service/wakes.ts";
 import { costShown, looksShown, shortened, tokensShown, usageShown } from "../shared/format.ts";
 import { Readings } from "../shared/readings.ts";
@@ -128,17 +129,19 @@ export async function workUntilToldToStop(
     closing.beginClosing();
     wakes.close();
   });
+  let waitOfRun = NO_WAIT;
   try {
+    if (wait) waitOfRun = await startWaitOfRun(app, wakes);
     await workUntilTold(app, {
+      ...waitOfRun,
       before: async () => {
         await new Readings(app).read();
         await new DailyReadings(app, new ReadingsInTurn(app)).takeDueReadings();
       },
-      // The sleep answers that there is work again. With nothing to sleep for, the work is over.
-      wait: (ms) => wait && ms !== undefined && wakes.wait(ms),
       startWakeTimer,
     });
   } finally {
+    await waitOfRun.stop();
     await dataFolder.giveBack();
   }
 }

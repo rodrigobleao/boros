@@ -16,6 +16,9 @@ const READ_OR_STEER = [
   "resume",
   "authorize",
   "stop",
+  "drain",
+  "pause",
+  "go",
   "put-back",
   "backup",
 ];

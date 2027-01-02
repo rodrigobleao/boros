@@ -68,7 +68,9 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           new one, which may not come after that one or after one that
                           waits on it
   run [--wait]            work until nothing is left to do now; with --wait, also wait for a
-                          runtime that is out of quota and go on when it takes work again
+                          runtime that is out of quota and go on when it takes work again, and,
+                          while an order to drain or to pause stands, for the boros go that
+                          lifts it
   status                  say how many streams of the project are under way, how many reached
                           the trunk in the last day and how many troubles are open, and,
                           while one cause stops the queue of the project, since when and why,
@@ -102,6 +104,20 @@ export const USAGE = `usage: boros <command> --project <project.json> [--data <f
                           shows it and the request written again; no issue is closed or changed
                           and no stream is opened from it: the owner decides
   stop                    end the runs and the gates under way; the next run starts them again
+  drain [<stream>...] [--all]
+                          start no stream that has not started: those that have go on to their
+                          end, their entry into the trunk included, and the others wait; the
+                          streams named here start all the same, with what they come after;
+                          for the project, or with --all for the whole installation of the
+                          data folder; unlike cancel, it ends and parks no stream
+  pause [--all]           let nothing go on, in the project or with --all in the whole
+                          installation: the runs and the gates under way are ended as stop ends
+                          them, with their work kept and no attempt spent; unlike after stop,
+                          no run and no serve starts them again before boros go
+  go [--all]              lift the order to drain or to pause of the project, or with --all the
+                          one of the installation: the work goes on where it was, in the order
+                          it had; such an order stays until boros go, through a restart and an
+                          update of boros, and a drain and a pause take the place of each other
   cancel <stream> [--why <text>]
                           stop one stream where it is, and end the work under way for it
   resume <stream>         take a parked stream up again from where it stopped; the next run

@@ -1,4 +1,4 @@
-import { type Application, type Cursor, endOfLog } from "@boros/application";
+import { type Application, type LogAndOrdersSeen, lookAtLogAndOrders } from "@boros/application";
 import { MS_PER_SECOND } from "@boros/kernel";
 import { atAPace, type Paced } from "../shared/readings.ts";
 
@@ -11,24 +11,17 @@ export const WATCHING_EVERY_MS = MS_PER_SECOND;
 /** What the trouble of a reading of the end of the log that failed is about. */
 const TROUBLE_SUBJECT_OF_LOG_WATCH = "the watch of the end of the log";
 
-/**
- * Reads where the log ends now, and again each time so long has passed, until it is stopped.
- * `onMoved` is told each time the log has grown since the last reading: another process, such as a
- * command of the command line, wrote to the store, and nothing else tells the boros that serves. The
- * first reading is where it starts from, and is no news. What boros writes itself moves the log too,
- * and costs one more look at most.
- */
 export function watchTheLog(
-  app: Pick<Application, "store" | "troubles">,
+  app: Pick<Application, "store" | "projects" | "troubles">,
   everyMs: number,
   onMoved: () => void,
 ): Paced {
-  let seen: Cursor | undefined;
+  let seen: LogAndOrdersSeen | undefined;
   const readWhetherLogMoved = async (): Promise<number> => {
-    const end = await endOfLog(app);
-    const moved = seen !== undefined && end > seen;
-    seen = end;
-    return moved ? 1 : 0;
+    const before = seen;
+    seen = await lookAtLogAndOrders(app);
+    if (before === undefined) return 0;
+    return seen.endOfLog > before.endOfLog || seen.markOfOrders !== before.markOfOrders ? 1 : 0;
   };
   return atAPace(app.troubles, TROUBLE_SUBJECT_OF_LOG_WATCH, readWhetherLogMoved, {
     everyMs,

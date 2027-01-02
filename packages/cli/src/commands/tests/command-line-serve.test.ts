@@ -65,6 +65,8 @@ describe("boros serve", () => {
     const asked = {
       command: "serve",
       argument: undefined,
+      wordsAfterCommand: [],
+      all: false,
       dataDir: bench.dataDir,
       projectFiles: [bench.shop, bench.blog],
       policyFile: "policy.yaml",
@@ -122,6 +124,8 @@ describe("boros serve", () => {
       const asked = {
         command: "serve",
         argument: undefined,
+        wordsAfterCommand: [],
+        all: false,
         dataDir,
         projectFiles: [bench.shop],
         policyFile: undefined,
