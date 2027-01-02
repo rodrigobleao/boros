@@ -14,12 +14,13 @@ import {
 import { handClock } from "../../testing/clocks.ts";
 import { first, second, third } from "../../testing/entry-line.ts";
 import { type TestApplication, testApplication } from "../../testing/fakes.ts";
+import { letEnterTogether } from "../../testing/projects.ts";
 import { oneStep, plan, statusOf, tell } from "../../testing/requests.ts";
 import { BLOG, ofBlog, planInBlog, withBlogBesideShop } from "../../testing/stopped-queues.ts";
 
 async function leaveStreamsOfTwoProjectsReady() {
   const clock = handClock();
-  const app = withBlogBesideShop(testApplication({ clock }));
+  const app = withBlogBesideShop(testApplication({ clock, policy: letEnterTogether(3) }));
   const ordered = noteIntegrationsThatFail(app);
   for (const id of [first, second]) await plan(app, id, oneStep);
   await planInBlog(app);

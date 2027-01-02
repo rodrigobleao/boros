@@ -13,7 +13,7 @@ import {
   type EntryLineByBatch,
   forgetThatIntegrationsBegan,
   isPartOfIntegration,
-  MOST_STREAMS_IN_BATCH,
+  type PolicyOfEntry,
 } from "../merge/entry-line.ts";
 import { type ReaderOfLineOfProject, readLineOfProject } from "../merge/take-back-from-other.ts";
 import type { PlaceForStream } from "../merge/way-onto-trunk.ts";
@@ -87,11 +87,12 @@ function keepBatchOnceLastEntered(known: KnownOfEntryBatch, head: CommitId): Kno
 function closeBatchOfOneAlone(
   { goingOn, known }: EntryLineByBatch,
   head: CommitId,
+  { streamsEnteringTogether }: PolicyOfEntry,
 ): KnownOfEntryBatch | undefined {
   // why: a branch that holds commits of another stream may not go to the trunk whole, so it is put there first; held by "is put on the trunk with its own commits first when its branch holds those of another"
   if (known.batch.putOnAnother.includes(goingOn.first)) return undefined;
   const put = keepEntryBatchAfter(known, { kind: "put_on_trunk", stream: goingOn.first, head });
-  const next = chooseNextOfEntryBatch(goingOn, put, MOST_STREAMS_IN_BATCH);
+  const next = chooseNextOfEntryBatch(goingOn, put, streamsEnteringTogether);
   return next.does.kind === "judged_as_last" ? next.known : undefined;
 }
 
@@ -116,6 +117,7 @@ async function takeTurnInLine(
   tx: KeeperOfLineOfProject,
   pending: PendingEffect,
   line: EntryLineByBatch,
+  policy: PolicyOfEntry,
 ): Promise<TurnInEntryBatch | undefined> {
   const { stream, origin } = pending;
   if (line.goingOn.first !== stream) return undefined;
@@ -126,7 +128,7 @@ async function takeTurnInLine(
     return findTurnOfOneJudged(line);
   }
   const head = CommitIdSchema.parse(await readHeadReadyToEnter(tx, stream));
-  const closed = closeBatchOfOneAlone(line, head);
+  const closed = closeBatchOfOneAlone(line, head, policy);
   if (closed !== undefined) {
     // why: one that is still being judged on the trunk does not stand yet, and whoever joins the line meanwhile may follow it; held by "lets one that joins the line during the gates of the first follow it"
     if (!isRoundOnNewPlace(pending)) await tx.keepKnownOfEntryBatch(origin, closed);
@@ -139,58 +141,61 @@ async function takeTurnInLine(
 export async function takeTurnInEntryBatch(
   tx: KeeperOfLineOfProject,
   pending: PendingEffect,
+  policy: PolicyOfEntry,
 ): Promise<TurnInEntryBatch | undefined> {
   const { stream, origin } = pending;
   if (!isPartOfIntegration(pending)) {
     await strikeStandingOutsideLine(tx, pending);
     return GOES_ON_ALONE;
   }
-  if ((await tx.knownOfEntryBatchIn(origin)) === undefined) return GOES_ON_ALONE;
-  const line = await readLineOfProject(tx, origin);
+  const isBatchMade = policy.streamsEnteringTogether > 1 || (await tx.knownOfEntryBatchIn(origin));
+  if (!isBatchMade) return GOES_ON_ALONE;
+  const line = await readLineOfProject(tx, origin, policy);
   const isInLine = line?.inTurn.includes(stream);
-  return line !== undefined && isInLine ? takeTurnInLine(tx, pending, line) : GOES_ON_ALONE;
+  return line !== undefined && isInLine ? takeTurnInLine(tx, pending, line, policy) : GOES_ON_ALONE;
 }
 
 async function findLineWithSamePlace(
   tx: ReaderOfLineOfProject,
   { stream, origin }: PendingEffect,
   place: PlaceForStream,
+  policy: PolicyOfEntry,
 ): Promise<EntryLineByBatch | undefined> {
-  const line = await readLineOfProject(tx, origin);
+  const line = await readLineOfProject(tx, origin, policy);
   if (line?.goingOn.first !== stream) return undefined;
   return JSON.stringify(findPlaceToPut(line.does)) === JSON.stringify(place) ? line : undefined;
 }
 
 async function answerUnlessPlaceChanged(
-  { store }: Pick<Application, "store">,
+  { store, policy }: Pick<Application, "policy" | "store">,
   pending: PendingEffect,
   place: PlaceForStream,
   answer: EndOfEffect,
 ): Promise<EndOfEffect> {
-  const line = await store.transaction((tx) => findLineWithSamePlace(tx, pending, place));
+  const line = await store.transaction((tx) => findLineWithSamePlace(tx, pending, place, policy));
   return line === undefined ? TURN_ENDED : answer;
 }
 
 async function keepThatStreamStands(
-  { store }: Pick<Application, "store">,
+  { store, policy }: Pick<Application, "policy" | "store">,
   pending: PendingEffect,
   { place, head }: StreamToPut,
 ): Promise<void> {
   const { stream, origin } = pending;
   await store.transaction(async (tx) => {
-    const line = await findLineWithSamePlace(tx, pending, place);
+    const line = await findLineWithSamePlace(tx, pending, place, policy);
     if (line === undefined) return;
     const stands =
       place.kind === "commit"
         ? ({ kind: "put_on_last", stream, head, on: place.commit } as const)
         : ({ kind: "put_on_trunk", stream, head } as const);
     await tx.keepKnownOfEntryBatch(origin, keepEntryBatchAfter(line.known, stands));
-    await keepBatchAsLineHasIt(tx, pending);
+    await keepBatchAsLineHasIt(tx, pending, policy);
   });
 }
 
 async function putStreamInPlace(
-  app: Pick<Application, "store" | "workspaces">,
+  app: Pick<Application, "policy" | "store" | "workspaces">,
   project: ProjectConfig,
   { pending, turn }: { readonly pending: PendingEffect; readonly turn: StreamToPut },
   goOnAsToday: () => Promise<EndOfEffect>,
@@ -244,6 +249,7 @@ async function undoEntryThatFirstLeaves(
 export async function keepBatchAfterReport(
   tx: KeeperOfLineOfProject & Pick<WorkTransaction, "postponeEffect">,
   pending: PendingEffect,
+  policy: PolicyOfEntry,
 ): Promise<void> {
   const { stream, origin } = pending;
   const known = isPartOfIntegration(pending) ? await tx.knownOfEntryBatchIn(origin) : undefined;
@@ -261,5 +267,5 @@ export async function keepBatchAfterReport(
   } else if (standing !== undefined && standing.head !== head) {
     await tx.keepKnownOfEntryBatch(origin, keepEntryBatchAfter(known, { kind: "trunk_moved_from_outside" }));
   }
-  await keepBatchAsLineHasIt(tx, pending);
+  await keepBatchAsLineHasIt(tx, pending, policy);
 }

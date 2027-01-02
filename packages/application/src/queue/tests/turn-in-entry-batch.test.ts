@@ -162,7 +162,7 @@ describe("the turn of a stream in a batch", () => {
   it("ends with no answer and nobody standing when the line is empty by then", async () => {
     const { app } = await letStreamsEnterTogether({ streams: [first, second] });
     const pending = await findWorkOf(app, first);
-    const turn = await app.store.transaction((tx) => takeTurnInEntryBatch(tx, pending));
+    const turn = await app.store.transaction((tx) => takeTurnInEntryBatch(tx, pending, app.policy));
     if (turn === undefined) throw new Error("It is not the turn of the first.");
     expect(turn).toMatchObject({ kind: "is_put", place: { kind: "trunk" } });
     await app.store.transaction((tx) => tx.postponeEffect(pending.id));

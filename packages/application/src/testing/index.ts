@@ -1,3 +1,4 @@
+export { keepByHand } from "./batches-kept.ts";
 export {
   CHECKS_AWAITED_ON_TOP,
   logOfBodies,
@@ -80,6 +81,7 @@ export {
   TEXT_WITH_MARK,
   writeTextsWithKeyAtCut,
 } from "./printed-keys.ts";
+export { letEnterTogether } from "./projects.ts";
 export {
   type IssuesUnderReading,
   issuesUnderReading,

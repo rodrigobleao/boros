@@ -16,6 +16,7 @@ describe("the policy", () => {
       maxRunsWithoutTurn: 3,
       maxDesignNoteChars: 30_000,
       maxConcurrentStreams: 2,
+      streamsEnteringTogether: 1,
       longestPassMinutes: 60,
       routes: { ...routes, compete: [] },
       budget: { runUsd: 10, streamUsd: 50, runMinutes: 30 },
@@ -160,6 +161,17 @@ describe("the policy", () => {
     for (const maxStepsPerStream of [0, MAX_STEPS + 1, 1.5, "2", null]) {
       expect(PolicySchema.safeParse({ routes, maxStepsPerStream }).success).toBe(false);
     }
+  });
+
+  it("lets one stream enter the trunk at a time when left out, and from 1 to 16 together as it says", () => {
+    const numberIn = (written: object) => PolicySchema.parse({ routes, ...written }).streamsEnteringTogether;
+    expect(numberIn({})).toBe(1);
+    for (const number of [1, 2, 16]) expect(numberIn({ streamsEnteringTogether: number })).toBe(number);
+  });
+
+  it("refuses a number of streams that enter together outside 1 to 16, or not whole", () => {
+    for (const streamsEnteringTogether of [0, 17, -1, 2.5, "3", null])
+      expect(PolicySchema.safeParse({ routes, streamsEnteringTogether }).success).toBe(false);
   });
 
   it("sends the rounds of checks in order only when the policy says so, and has no such key when left out", () => {

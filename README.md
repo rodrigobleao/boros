@@ -96,6 +96,10 @@ flowchart TD
   and when the forge cannot say what waits, the round is sent. That wait counts neither in the time limit of
   the checks nor as an attempt, and holds no place. A stream that is parked, cancelled or changed meanwhile
   leaves the line. The log says when each round was sent.
+- The policy may have several streams enter the trunk together, with `streamsEnteringTogether`, from 1 to 16;
+  left out it is 1, and each enters alone. That many from the front of the line are put one on top of the
+  other, one round of remote checks judges them all, and the trunk moves once. When that round refuses, no
+  stream is sent back for it: they enter one at a time, and the next batches grow again from two.
 - When the trunk moved first, the stream is put on top of it and goes through its gates again. Where both
   changed the same lines, an agent settles them.
 - A step that keeps failing climbs [a ladder](docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md) in

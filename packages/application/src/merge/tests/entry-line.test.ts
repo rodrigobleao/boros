@@ -139,7 +139,8 @@ describe("the stream whose integration counts as under way", () => {
     const notice = pendingEffect("notice", { kind: "Announce", ending: "parked" });
     const streamsBehind = (pending: readonly PendingEffect[]) =>
       app.store.transaction(
-        async (tx) => (await readWhatEntryLineHolds(tx, open, pending, new Set(), new Set())).behind,
+        async (tx) =>
+          (await readWhatEntryLineHolds(tx, open, pending, new Set(), new Set(), app.policy)).behind,
       );
 
     expect(await streamsBehind(notBegun)).toEqual(new Set([second]));

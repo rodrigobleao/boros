@@ -88,7 +88,7 @@ The fact of a change that was undone (`#2001`).
 - Asking the trunk before a stream is blamed (`#1821`): in, as "A trunk that a check refuses by itself" of `docs/architecture.md` says.
 - Forbidding every entry while the trunk is red (`#2003`): not done, and not left for later.
   The checks judge a change on top of the trunk, so a broken trunk already refuses it, and a rule that kept everything out would keep out the change that mends it.
-- A batch of streams that enters together: `docs/design/forge.md` says why not now.
+- A batch of streams that enters together: it was taken later, outside this group, and `docs/design/forge.md` says why.
 - A new event or a new command for anything in this group beyond what `trunk-read` brought.
 - One way to wait in place of the holds, the pauses and the revisits: `#1963`, in `docs/design/stream-state.md`.
 

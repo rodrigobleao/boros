@@ -81,7 +81,7 @@ export function startReadyStreams(
     const open = await parkOrResumeStreamsNotPaused(app, tx);
     if (seen.kind === "short") return 0;
     const at = app.clock.now();
-    const { takingNoPlace } = await readWhatMayGoOn(tx, open, underWay);
+    const { takingNoPlace } = await readWhatMayGoOn(tx, open, underWay, app.policy);
     const startable = selectStartable(open, app.policy, at, takingNoPlace);
     const start = { type: "StartWork", held: holdsInForce(open, at) } as const;
     for (const { id, origin } of open) {
@@ -245,11 +245,12 @@ function tellTroublesOfRemoteChecks(app: Application): Promise<void> {
 
 export function readWorkAsPassWould({
   store,
+  policy,
   troubles,
-}: Pick<Application, "store" | "troubles">): Promise<void> {
+}: Pick<Application, "policy" | "store" | "troubles">): Promise<void> {
   return store.transaction(async (tx) => {
     const open = await readOpenStreams(tx, troubles);
-    await readWhatMayGoOn(tx, open, NOTHING_UNDER_WAY);
+    await readWhatMayGoOn(tx, open, NOTHING_UNDER_WAY, policy);
   });
 }
 
@@ -257,7 +258,7 @@ function effectsToCarryOutNow(app: Application, disk: DiskReading, underWay: Eff
   const now = app.clock.now();
   return app.store.transaction(async (tx) => {
     const open = await readOpenStreams(tx);
-    const mayGoOn = await readWhatMayGoOn(tx, open, underWay.streamsAtWorkHere);
+    const mayGoOn = await readWhatMayGoOn(tx, open, underWay.streamsAtWorkHere, app.policy);
     const { pending, effects, behind, takingNoPlace } = mayGoOn;
     const atWorkHere = underWay.listStreamsAtWorkHere();
     const waiting = new Set(waitingForPlace(open, app.policy, now, atWorkHere, takingNoPlace));
@@ -302,6 +303,7 @@ export function nextWake(
       tx,
       open,
       underWay,
+      app.policy,
     );
     const goingOn = open.filter((stream) => !isPaused(stream));
     // A hold that ended after the last pass looked for what to start is a wake now: without it,

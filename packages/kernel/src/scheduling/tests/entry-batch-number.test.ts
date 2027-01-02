@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { StreamIdSchema } from "../../shared/ids.ts";
 import {
   a,
   after,
@@ -15,9 +16,12 @@ import {
   PUT_ON_TRUNK,
   standsA,
   standsB,
+  standsC,
   turnOf,
 } from "../../testing/entry-batches.ts";
 import { chooseNextOfEntryBatch } from "../entry-batch.ts";
+
+const e = StreamIdSchema.parse("e");
 
 describe("a batch that the checks refuse", () => {
   const closed = knownWith(batchOfThree("closed"));
@@ -91,10 +95,30 @@ describe("how many streams the next batch may have", () => {
     expect(kindWhen(5, 2)).toBe("judged_as_last");
   });
 
-  it("undoes a batch that stands above a number the owner made lower, unless it is entering", () => {
-    const line = lineOf(a, b, c);
-    expect(turnOf(line, knownWith(batchOfThree("closed")), 2)).toEqual(["a b c", PUT_ON_TRUNK]);
-    expect(turnOf(line, knownWith(batchOfThree("entering")), 2)[1]).toHaveProperty("kind", "enter");
+  it.each([1, 2])("lets a batch under way go on to its end when the owner makes it lower: %i", (number) => {
+    const line = lineOf(d, a, b, c);
+    const judged = { kind: "judged_as_last", head: HEADS.c };
+    expect(turnOf(line, knownWith(gathering(standsA, standsB, standsC)), number)).toEqual([
+      "c d a b",
+      judged,
+    ]);
+    expect(turnOf(line, knownWith(batchOfThree("closed")), number)).toEqual(["c d a b", judged]);
+    const enter = { kind: "enter", trunkGoesTo: HEADS.c };
+    expect(turnOf(line, knownWith(batchOfThree("passed")), number)).toEqual(["a d b c", enter]);
+    expect(turnOf(lineOf(d, b, c), knownWith(batchOfThree("entering")), number)).toEqual(["b d c", enter]);
+  });
+
+  it("holds for the batch after the one under way when the owner makes it lower", () => {
+    const next = chooseNextOfEntryBatch(
+      lineOf(a, b),
+      knownWith(batchOfThree("entering"), { nextMayHave: 3 }),
+      1,
+    );
+    expect(next.does).toEqual({ kind: "enter", trunkGoesTo: HEADS.c });
+    const nextBatch = chooseNextOfEntryBatch(lineOf(d, e), next.known, 1);
+    expect(nextBatch.does).toEqual(PUT_ON_TRUNK);
+    const firstStands = after(nextBatch.known, { kind: "put_on_trunk", stream: d, head: HEADS.a });
+    expect(turnOf(lineOf(d, e), firstStands, 1)).toEqual(["d e", { kind: "judged_as_last", head: HEADS.a }]);
   });
 });
 
@@ -118,10 +142,13 @@ describe("the number 1", () => {
     expect(turnOf(lineOf(b), entering, 1)).toEqual(["b", PUT_ON_TRUNK]);
   });
 
-  it("follows the line when another than the one that stands is its first", () => {
-    const known = knownWith(batchOfThree("entering"));
-    expect(turnOf(lineOf(d, b, c), known, 1)).toEqual(["d b c", PUT_ON_TRUNK]);
-    expect(turnOf(lineOf(b, c, d), known, 1)[1]).toHaveProperty("kind", "enter");
+  it("follows the line when another than the one that stands alone is its first", () => {
+    const known = knownWith({ stage: "closed", standing: [standsA], ...OUTSIDE });
+    expect(turnOf(lineOf(d, a), known, 1)).toEqual(["d a", PUT_ON_TRUNK]);
+    expect(turnOf(lineOf(d, a), known, 2)).toEqual(["a d", { kind: "judged_as_last", head: HEADS.a }]);
+    expect(turnOf(lineOf(a, d), known, 1)).toEqual(["a d", { kind: "judged_as_last", head: HEADS.a }]);
+    expect(turnOf(lineOf(d, a, e), known, 1)).toEqual(["d a e", PUT_ON_TRUNK]);
+    expect(turnOf(lineOf(a), known, 1)).toEqual(["a", { kind: "judged_as_last", head: HEADS.a }]);
   });
 
   it("still forgets whose branch was on another once they entered", () => {

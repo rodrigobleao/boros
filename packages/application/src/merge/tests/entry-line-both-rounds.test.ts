@@ -4,7 +4,7 @@ import { readOpenStreams } from "../../log/open-streams.ts";
 import { runUntilIdle } from "../../service/run.ts";
 import { handClock } from "../../testing/clocks.ts";
 import { first, second } from "../../testing/entry-line.ts";
-import { FakeWorld, TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
+import { FakeWorld, TEST_POLICY, TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { oneStep, plan } from "../../testing/requests.ts";
 import { CheckOnTrunkSchema } from "../check-on-trunk.ts";
 import { readWhatEntryLineHolds } from "../entry-line.ts";
@@ -60,7 +60,7 @@ describe("the second stream in the line, with one of its two rounds begun", () =
     });
     const tx = { checksOnTrunkOf: async () => [passed], knownOfEntryBatchIn: () => undefined };
 
-    const held = await readWhatEntryLineHolds(tx, open, [begun], new Set(), new Set());
+    const held = await readWhatEntryLineHolds(tx, open, [begun], new Set(), new Set(), TEST_POLICY);
     expect(held.behind).toEqual(new Set([behind]));
   });
 });

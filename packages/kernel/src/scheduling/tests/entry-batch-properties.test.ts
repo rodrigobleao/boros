@@ -100,10 +100,29 @@ describe("streams that enter the trunk in batches", () => {
   });
 });
 
-describe("the line of today", () => {
-  it("is what the number 1 answers, whatever is known of a batch", async () => {
+describe("a batch of several that is under way", () => {
+  it("keeps all that stand in it, whatever the number becomes, while the line holds them", async () => {
+    const severalStand = anythingKnown.filter(({ batch }) => batch.standing.length > 1);
     await fc.assert(
-      fc.property(realLines, anythingKnown, (lines, known) => {
+      fc.property(realLines, severalStand, fc.integer({ min: 1, max: 6 }), (lines, known, number) => {
+        for (const line of lines) {
+          const inLine = [line.first, ...line.behind];
+          const standing = known.batch.standing.map(({ stream }) => stream);
+          fc.pre(standing.every((stream) => inLine.includes(stream)));
+          const next = chooseNextOfEntryBatch(line, known, number);
+          expect(next.known.batch.standing).toEqual(known.batch.standing);
+          if (standing.length >= number) expect(standing).toContain(next.line.first);
+        }
+      }),
+    );
+  });
+});
+
+describe("the line of today", () => {
+  it("is what the number 1 answers, whatever is known of a batch, unless several stand in it", async () => {
+    const oneStandsAtMost = anythingKnown.filter(({ batch }) => batch.standing.length <= 1);
+    await fc.assert(
+      fc.property(realLines, oneStandsAtMost, (lines, known) => {
         expect(lines).toHaveLength(1);
         expect(lines.map((line) => chooseNextOfEntryBatch(line, known, 1).line)).toEqual(lines);
       }),

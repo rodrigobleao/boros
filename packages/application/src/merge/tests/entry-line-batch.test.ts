@@ -21,12 +21,14 @@ import {
 } from "../../testing/stopped-queues.ts";
 import { positionsInEntryLine } from "../entry-line.ts";
 
+const FITS_WHOLE_LINE = 4;
 const PAUSE_SECONDS = 600;
 const PAUSE_MS = 10 * MS_PER_MINUTE;
 const policyWithPlaces = (maxConcurrentStreams: number) =>
   PolicySchema.parse({
     ...TEST_POLICY,
     maxConcurrentStreams,
+    streamsEnteringTogether: FITS_WHOLE_LINE,
     effectTries: { firstPauseSeconds: PAUSE_SECONDS, maxPauseSeconds: PAUSE_SECONDS },
   });
 
@@ -136,7 +138,7 @@ describe("the line to the trunk while the record of a batch is kept for its proj
     },
   );
 
-  it("lets a batch of any size grow while its record names no number", async () => {
+  it("lets a batch grow up to the number of the policy while its record names no number", async () => {
     const shop = await leaveInLine([first, second, third, further]);
     await keepByHand(shop.app, { standing: [first, second, third] });
     expect(await listNextOrdered(shop)).toEqual([further]);

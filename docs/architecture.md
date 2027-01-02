@@ -598,7 +598,7 @@ A map that cannot be made stops nothing: the planner goes without it, and boros 
    `boros history` and the commit of a step name both routes of work done so, the one that did it and the held one it stood in for, and `boros report` counts the sessions of streams that ran so.
    The event that starts a planning, a run, a diagnosis or a review says the hash of the policy in force and the commit of boros that runs the work, each one only when the decision was given it.
    The entry point makes both once, as it puts the application together, and `GET /service` answers that same commit.
-   The hash is of the policy as its schema parsed it, with its keys sorted, so another layout or another order of the keys of the file is the same policy.
+   The hash is of the policy as its schema parsed it, with its keys sorted, so another layout or another order of the keys of the file is the same policy, and so is one that says that one stream enters the trunk at a time, as a policy does that leaves it out.
    The commit is the one that the folder of boros has checked out: changes that were not committed are not told by it, and where git gives no commit the events say none.
    `boros report` and `GET /projects/{project}/report` give the numbers of the streams once more for each hash and for each commit.
    A stream counts under the first ones that its events say, and its approval at the first reading counts under those of the assessment that started that reading, so an entry may count a review of a stream that another entry counts.
@@ -955,6 +955,8 @@ That it began is recorded in the store in the transaction that takes the effect 
 So the starts, the wait for a place, the next wake and `boros status` all find the same line, whichever process asks: a stream whose assessment, review or notice is just ending does not count among those under way, and neither does one whose integration was given up by a cancel.
 Lines of different projects do not wait for each other, and a boros that died and started again finds the same line, since it comes from the store.
 `boros status` says, after the status of each stream in a line, its position there and how many are in it, as `integrating, 2 of 3 in the line to the trunk`, and works it out at each reading from the logs and the effects that wait, by the rule of the work loop.
+Of a stream that stands in a batch of two or more, told below, it also names the others that enter with it, in the order of the line, as `reverifying, 2 of 5 in the line to the trunk, entering together with maps, prices`.
+They are read in the transaction that reads the positions, from the batch as the rule of the work loop has it at that moment, and one that is merged already is named until the last of its batch is.
 Of a stream whose round of remote checks waits in boros to be sent, which is not in that line, `boros status` says so in place of the wait for the checks, with how many rounds are ahead of it, as `waiting to be sent to the checks at the remote, 2 rounds ahead of it`, and the first says `no round ahead of it`.
 A round of a step is followed by its step and attempt, as `no round ahead of it, step 1 of 2, attempt 1`.
 Those ahead are the ones before it in the line of rounds of its project, told below, so neither a round at the forge nor one of a stream that enters the trunk counts.
@@ -967,20 +969,25 @@ It takes the line of one project, the number of streams that may enter together 
 - The first of the line is put on the trunk, and each next one on the head of the last that stands, until as many stand as the batch may have or the line has no other.
   The batch is then closed and takes nobody more: its last is judged for all, and when that passes, each enters in the order of the line while the trunk goes to the head of the last.
 - One that leaves while it is being put changes nothing for those that stand, and that batch does not take it again: if it is the next of the line once more, the batch closes before it, so nobody overtakes it.
-- One that stands and is no longer in the line undoes the batch, and so does a trunk moved from outside or a number made lower than the streams that stand: it is gathered again from the first.
+- One that stands and is no longer in the line undoes the batch, and so does a trunk moved from outside: it is gathered again from the first.
   Once the batch is entering, a stream that leaves the line undoes nothing, since those that merge leave it too.
 - After a refusal the streams of the batch come first in the line, in the order they had, one at a time, and the next batch may have one stream.
   One of them that leaves the line meanwhile has no such place when it comes back.
 - After an entry of some streams the next batch may have one more than those, if that is more than it might have, and never above the number. Before any refusal it may have the number.
 - What is known also names the streams whose branch was put on another stream, also after the batch was undone or refused, until they are put on the trunk or enter it: such a branch holds commits of another stream.
-- With the number 1, or with nothing known, the line it answers is the one of `linesOfStreamsReadyToEnter`.
+- A number made lower, to 1 too, undoes no batch under way: that one takes nobody more than the new number lets in, goes on to its end with those that stand, and the next obeys the new number.
+- With nothing known, or with the number 1 while no batch of several is under way, the line it answers is the one of `linesOfStreamsReadyToEnter`.
 
 The rule answers what is known from then on beside the turn, and `keepEntryBatchAfter`, beside it, says what is known after each thing that happens to the batch.
 A verdict counts only for the commit that is the head of the last, and the same report given twice changes nothing more, so a boros that died finds the same batch from what was kept.
-Nothing keeps the first record of a project yet, so none has a batch and streams still enter one at a time.
+
+The key `streamsEnteringTogether` of the policy is that number, a whole number from 1 to 16, for every project; left out it is 1, and outside that range the policy is refused.
+Above 1, the work loop makes the record of the project when the first of its line takes its turn, also for streams that an older boros left in the line, and keeps it from then on.
+With 1 it makes none, so the streams of a project that has none enter one at a time, with the log that they had before there was a number; a record that is there already is kept, so that a batch under way is ended.
+A policy that says 1 has the hash of one that leaves the key out, which is the hash that it had before the key.
 
 The line of the work loop, of the next wake and of `boros status` goes by the batch that the store keeps for the project, and with nothing kept it is the line told above.
-`readEntryLines`, in `packages/application/src/merge/entry-line.ts`, asks the rule at each reading and writes nothing of its answer; the policy has no number of streams yet, so a record that names none for the next batch bounds it by nothing.
+`readEntryLines`, in `packages/application/src/merge/entry-line.ts`, asks the rule at each reading, with the number of the policy, and writes nothing of its answer.
 
 - The one stream that the rule names goes on, and all others of the line are behind it, with what being behind holds and what it does not, as told above.
   Once a batch of several is closed, its last is the one that goes on, and is judged for all.

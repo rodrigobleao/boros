@@ -4,7 +4,12 @@ import { readOpenStreams } from "../log/open-streams.ts";
 import type { Application, Origin, PendingEffect, WorkTransaction } from "../ports.ts";
 import { nameProjectWithOrganization } from "../project/origin-of-project.ts";
 import type { ProjectConfig } from "../project/project.ts";
-import { type EntryLineByBatch, isPartOfIntegration, readEntryLines } from "./entry-line.ts";
+import {
+  type EntryLineByBatch,
+  isPartOfIntegration,
+  type PolicyOfEntry,
+  readEntryLines,
+} from "./entry-line.ts";
 
 export type ReaderOfLineOfProject = Pick<
   WorkTransaction,
@@ -23,10 +28,11 @@ function isStanding({ standing }: EntryBatch, stream: StreamId): boolean {
 export async function readLineOfProject(
   tx: ReaderOfLineOfProject,
   origin: Origin,
+  policy: PolicyOfEntry,
 ): Promise<EntryLineByBatch | undefined> {
   const open = await readOpenStreams(tx);
   const urgent = await readUrgentStreams(tx, open, readEachLogOnce(tx));
-  const lines = await readEntryLines(tx, open, await tx.pendingEffects(), urgent);
+  const lines = await readEntryLines(tx, open, await tx.pendingEffects(), urgent, policy);
   const name = nameProjectWithOrganization(origin);
   return lines.find(({ goingOn }) => nameProjectWithOrganization(goingOn) === name);
 }
@@ -34,11 +40,12 @@ export async function readLineOfProject(
 export async function isToBeTakenBackFirst(
   tx: ReaderOfLineOfProject,
   pending: PendingEffect,
+  policy: PolicyOfEntry,
 ): Promise<boolean> {
   const { stream, origin } = pending;
   const batchKept = (await tx.knownOfEntryBatchIn(origin))?.batch;
   if (isPartOfIntegration(pending) || !batchKept?.putOnAnother.includes(stream)) return false;
-  const line = await readLineOfProject(tx, origin);
+  const line = await readLineOfProject(tx, origin, policy);
   // why: once all of a batch entered, the line may hold nobody for the rule to choose from; held by "leaves alone one that entered with the last of its batch, when nobody is left in the line"
   const batch = line?.known.batch ?? batchKept;
   return batch.putOnAnother.includes(stream) && !isStanding(batch, stream);

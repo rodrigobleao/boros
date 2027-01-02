@@ -29,7 +29,10 @@ export function describePartsOfDivided(parts: NamesOfParts): string {
 }
 
 export function describePositionInEntryLine(found: PositionInEntryLine | undefined): string {
-  return found === undefined ? "" : `, ${found.position} of ${found.streamsInLine} in the line to the trunk`;
+  if (found === undefined) return "";
+  const { position, streamsInLine, entersWith } = found;
+  const others = entersWith === undefined ? "" : `, entering together with ${entersWith.join(", ")}`;
+  return `, ${position} of ${streamsInLine} in the line to the trunk${others}`;
 }
 
 export function describeWaitOnTopOfTrunk(state: StreamState): string {

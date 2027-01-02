@@ -257,7 +257,7 @@ function settleEffect(
     if (!report && result.kind === "failed") tellLost(app, pending, result.why);
     await tx.completeEffect(pending.id);
     const dropped = report ? await recordReport(app, tx, pending, report) : [];
-    await keepBatchAfterReport(tx, pending);
+    await keepBatchAfterReport(tx, pending, app.policy);
     return dropped;
   });
 }

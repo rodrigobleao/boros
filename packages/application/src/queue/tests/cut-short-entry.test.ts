@@ -1,5 +1,6 @@
 import type { CommitId, StreamId } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { keepByHand } from "../../testing/batches-kept.ts";
 import { PROJECT_CHECKED_ONCE_WHOLE } from "../../testing/checked-projects.ts";
 import {
   describeEntry,
@@ -44,6 +45,23 @@ describe("the entry of a batch that is cut short", () => {
     await expectToHaveEnteredTogether(shop, inOrder);
     expect(app.world.memory.trunkFile("notes.txt")).toBeDefined();
     for (const id of THREE) expect(await kindsInLogOf(app, id)).not.toContain("GatesFailed");
+  });
+
+  it("is made again of no more than the record let in before, when the trunk moved from outside", async () => {
+    const shop = await letBatchEnter(THREE);
+    const { app } = shop;
+    await keepByHand(app, { nextMayHave: 2 });
+    const standingAtMoves: StreamId[][] = [];
+    shop.beforeTrunkMoves = async () => {
+      standingAtMoves.push((await readStanding(app)).standing.toSorted());
+      if (standingAtMoves.length === 1) app.world.memory.repository.land("notes.txt", "from elsewhere\n");
+    };
+    await shop.goOn();
+    expect(standingAtMoves.slice(0, 2)).toEqual([
+      [first, second],
+      [first, second],
+    ]);
+    expect((await statusOf(app, third)).status).toBe("merged");
   });
 
   it("is made again, and is not said to have moved the trunk, when another put the work of the first there", async () => {

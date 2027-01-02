@@ -1,14 +1,14 @@
 import type { StreamId } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { WorkStore, WorkTransaction } from "../../ports.ts";
-import { testApplication } from "../../testing/fakes.ts";
+import { TEST_POLICY, testApplication } from "../../testing/fakes.ts";
 import { MemoryStore } from "../../testing/memory-store.ts";
 import { ON_SHOP } from "../../testing/orders-to-hold-back.ts";
 import { pauseOn } from "../../testing/pauses-given.ts";
-import { historyOf, oneStep, plan, stream } from "../../testing/requests.ts";
+import { historyOf, oneStep, plan, statusOf, stream } from "../../testing/requests.ts";
 import { RecordedTroubles } from "../../testing/troubles.ts";
 import { spoil, WHY_TOO_LONG } from "../../testing/unreadable.ts";
-import { readWorkAsPassWould, startReadyStreams } from "../run.ts";
+import { readWorkAsPassWould, runUntilIdle, startReadyStreams } from "../run.ts";
 
 const BROKEN = "The rows cannot be read.";
 
@@ -56,7 +56,7 @@ describe("the reading of the work that carries nothing out", () => {
       },
     }));
 
-    await readWorkAsPassWould({ store, troubles: new RecordedTroubles() });
+    await readWorkAsPassWould({ policy: TEST_POLICY, store, troubles: new RecordedTroubles() });
 
     expect(read).toContain(stream);
     expect(await readPending()).toHaveLength(1);
@@ -68,7 +68,7 @@ describe("the reading of the work that carries nothing out", () => {
     await spoil(memory, stream);
     const troubles = new RecordedTroubles();
 
-    await readWorkAsPassWould({ store: memory, troubles });
+    await readWorkAsPassWould({ policy: TEST_POLICY, store: memory, troubles });
 
     expect(troubles.told).toEqual([
       { about: `the log of the stream ${stream}`, wrong: [expect.stringContaining(WHY_TOO_LONG)] },
@@ -80,9 +80,25 @@ describe("the reading of the work that carries nothing out", () => {
     await pauseOn(app, ON_SHOP);
     const troubles = new RecordedTroubles();
 
-    await expect(readWorkAsPassWould({ store: memory, troubles })).resolves.toBeUndefined();
+    await expect(
+      readWorkAsPassWould({ policy: TEST_POLICY, store: memory, troubles }),
+    ).resolves.toBeUndefined();
 
     expect(troubles.told.flatMap(({ wrong }) => wrong)).toEqual([]);
+  });
+
+  it("ends well when a stream waits for its turn to enter the trunk", async () => {
+    const { memory, app } = await leaveEffectThatWaits();
+    app.world.onIntegrate = () => {
+      throw new Error("The remote did not answer.");
+    };
+    await runUntilIdle(app);
+    expect((await statusOf(app, stream)).status).toBe("integrating");
+    const troubles = new RecordedTroubles();
+
+    await expect(
+      readWorkAsPassWould({ policy: TEST_POLICY, store: memory, troubles }),
+    ).resolves.toBeUndefined();
   });
 
   it.each<[string, Partial<WorkTransaction>]>([
@@ -92,6 +108,8 @@ describe("the reading of the work that carries nothing out", () => {
     const { memory } = await leaveEffectThatWaits();
     const store = storeOver(memory, () => refused);
 
-    await expect(readWorkAsPassWould({ store, troubles: new RecordedTroubles() })).rejects.toThrow(BROKEN);
+    await expect(
+      readWorkAsPassWould({ policy: TEST_POLICY, store, troubles: new RecordedTroubles() }),
+    ).rejects.toThrow(BROKEN);
   });
 });

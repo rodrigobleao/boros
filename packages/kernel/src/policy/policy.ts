@@ -37,6 +37,9 @@ const DEFAULT_CONCURRENT_STREAMS = 2;
 /** One control process on one node. More than this waits for remote runners. */
 const MAX_CONCURRENT_STREAMS = 16;
 
+const MIN_STREAMS_ENTERING_TOGETHER = 1;
+const MAX_STREAMS_ENTERING_TOGETHER = 16;
+
 /** Less than this does not pay for the first read of a small repository. */
 const MIN_BUDGET_USD = 0.05;
 const MAX_BUDGET_USD = 1_000;
@@ -310,6 +313,12 @@ export const PolicySchema = z
       .min(MIN_CONCURRENT_STREAMS)
       .max(MAX_CONCURRENT_STREAMS)
       .default(DEFAULT_CONCURRENT_STREAMS),
+    streamsEnteringTogether: z
+      .number()
+      .int()
+      .min(MIN_STREAMS_ENTERING_TOGETHER)
+      .max(MAX_STREAMS_ENTERING_TOGETHER)
+      .default(MIN_STREAMS_ENTERING_TOGETHER),
     /**
      * How long a pass of the work of a boros that serves may be under way before the process ends
      * itself, so that the service starts it again. Zero never ends it.

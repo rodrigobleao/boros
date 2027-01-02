@@ -7,6 +7,7 @@ import { callsIn, everyDeath, mortal } from "../../testing/deaths.ts";
 import { entriesInOrder, first, second } from "../../testing/entry-line.ts";
 import { FakeWorld, testApplication } from "../../testing/fakes.ts";
 import { MemoryStore } from "../../testing/memory-store.ts";
+import { letEnterTogether } from "../../testing/projects.ts";
 import { historyOf, oneStep, plan, statusOf, tell } from "../../testing/requests.ts";
 
 const FILE_OF_FIRST = `src/${first}.ts`;
@@ -14,7 +15,9 @@ const FILE_OF_SECOND = `src/${second}.ts`;
 
 async function letSecondClashOnFirst() {
   const [store, world, clock] = [new MemoryStore(), new FakeWorld(), handClock()];
-  const startBoros = (ids: string) => testApplication({ store, world, clock, ids: sequentialIds(ids) });
+  const policy = letEnterTogether(2);
+  const startBoros = (ids: string) =>
+    testApplication({ store, world, clock, ids: sequentialIds(ids), policy });
   const app = startBoros("before");
   const integrate = world.integrate.bind(world);
   const trunkAnswers = { first: false };
@@ -30,8 +33,9 @@ async function letSecondClashOnFirst() {
     expect(outcome.kind).toBe("rebased");
     return { kind: "conflict" };
   };
-  for (const id of [first, second]) await plan(app, id, oneStep);
-  await runUntilIdle(app);
+  const oneAtTime = { ...app, policy: letEnterTogether(1) };
+  for (const id of [first, second]) await plan(oneAtTime, id, oneStep);
+  await runUntilIdle(oneAtTime);
   const ownHeadOfSecond = world.memory.headOf(second);
   await keepStanding(app, [first]);
   clock.advance(1);

@@ -6,6 +6,7 @@ import { PROJECT_CHECKED_ONCE_WHOLE } from "../../testing/checked-projects.ts";
 import { ask, carryingAtMost, shop as divided, firstPart, threeSteps } from "../../testing/divided.ts";
 import { first, further, kindsInLogOf, second, third } from "../../testing/entry-line.ts";
 import { TEST_PROJECT, type TestApplication } from "../../testing/fakes.ts";
+import { letEnterTogether } from "../../testing/projects.ts";
 import {
   countRoundsOf,
   filesOfStreams,
@@ -107,7 +108,7 @@ describe("the streams of a batch that gathers", () => {
   });
 
   it("have a part of a divided one before its elders when that one was said to be urgent once divided", async () => {
-    const policy = carryingAtMost(1);
+    const policy = letEnterTogether(3, carryingAtMost(1));
     const shop = await leaveStreamsInLine({ streams: [first, second], project: TEST_PROJECT, policy });
     const { app } = shop;
     await ask(app, divided, { steps: threeSteps.slice(0, 2) });
@@ -121,12 +122,29 @@ describe("the streams of a batch that gathers", () => {
   });
 
   it("are no more than the record lets in", async () => {
-    const shop = await leaveStreamsInLine();
+    const shop = await leaveStreamsInLine({ policy: letEnterTogether(3) });
     await keepByHand(shop.app, { nextMayHave: 2 });
     keepTrunkFromBeingRead(shop.app);
     await shop.goOn();
     expect(await readStanding(shop.app)).toMatchObject({ stage: "closed", standing: [first, second] });
     expect(shop.putOn.map(([stream]) => stream)).not.toContain(third);
+  });
+
+  it("close the batch in the transaction that says the last of them stands, so nobody who joins then follows it", async () => {
+    const shop = await letStreamsEnterTogether();
+    const { app } = shop;
+    const { store } = app;
+    const stages: string[] = [];
+    const transaction: TestApplication["store"]["transaction"] = async (work) => {
+      const answer = await store.transaction(work);
+      const { stage, standing } = await readStanding(app);
+      if (standing.length === THREE.length) stages.push(stage);
+      return answer;
+    };
+    keepTrunkFromBeingRead(app);
+    await shop.goOn({ ...app, store: { transaction, close: () => store.close() } });
+    expect(stages.length).toBeGreaterThan(0);
+    expect(new Set(stages)).toEqual(new Set(["closed"]));
   });
 
   it("are known to be put on another before the order is given", async () => {

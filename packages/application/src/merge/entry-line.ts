@@ -5,6 +5,7 @@ import {
   InstantSchema,
   type KnownOfEntryBatch,
   linesOfStreamsReadyToEnter,
+  type Policy,
   type StreamId,
   type StreamWithLog,
   type WhatStreamDoesInBatch,
@@ -15,7 +16,11 @@ import type { Application, PendingEffect, WorkTransaction } from "../ports.ts";
 import { findStreamsAwayForTrunk } from "./check-on-trunk.ts";
 import { isRoundOfUnheldGates } from "./sides-of-entry.ts";
 
-export type PositionInEntryLine = { readonly position: number; readonly streamsInLine: number };
+export type PositionInEntryLine = {
+  readonly position: number;
+  readonly streamsInLine: number;
+  readonly entersWith?: readonly StreamId[];
+};
 
 export type HeldByEntryLine = {
   readonly behind: ReadonlySet<StreamId>;
@@ -26,8 +31,7 @@ export type HeldByEntryLine = {
 // why: the instant it began, kept in its place, would hold back the next boros after the clock was set back; held by "is asked for again at once by the next boros, though the clock was set back when the one before died"
 const BEGUN_AND_DUE_AT_ONCE = InstantSchema.parse(0);
 
-// why: the number belongs to the policy, which has no key for it yet, so only the record bounds a batch until then; held by "lets a batch of any size grow while its record names no number"
-export const MOST_STREAMS_IN_BATCH = Number.POSITIVE_INFINITY;
+export type PolicyOfEntry = Pick<Policy, "streamsEnteringTogether">;
 
 type ReaderOfEntryLines = Pick<WorkTransaction, "checksOnTrunkOf" | "knownOfEntryBatchIn">;
 
@@ -92,9 +96,10 @@ export function hasIntegrationBegun(pending: PendingEffect): boolean {
 async function readLineByBatch(
   tx: Pick<WorkTransaction, "knownOfEntryBatchIn">,
   line: EntryLine,
+  { streamsEnteringTogether }: PolicyOfEntry,
 ): Promise<EntryLineByBatch> {
   const known = await tx.knownOfEntryBatchIn(line);
-  const next = chooseNextOfEntryBatch(line, known, MOST_STREAMS_IN_BATCH);
+  const next = chooseNextOfEntryBatch(line, known, streamsEnteringTogether);
   const { alone, batch } = next.known;
   const inLine = [line.first, ...line.behind];
   const standing = batch.standing.map(({ stream }) => stream);
@@ -107,6 +112,7 @@ export async function readEntryLines(
   streamsAsCreated: readonly StreamWithLog[],
   pending: readonly PendingEffect[],
   urgent: ReadonlySet<StreamId>,
+  policy: PolicyOfEntry,
 ): Promise<EntryLineByBatch[]> {
   const { waiting, returned } = await findStreamsAwayForTrunk(tx, pending);
   const inLine = streamsAsCreated.filter(({ id }) => !waiting.has(id));
@@ -118,7 +124,7 @@ export async function readEntryLines(
     .map(({ stream }) => stream);
   const lines: EntryLineByBatch[] = [];
   for (const line of linesOfStreamsReadyToEnter(inLine, new Set(begun), returned, urgent))
-    lines.push(await readLineByBatch(tx, line));
+    lines.push(await readLineByBatch(tx, line, policy));
   return lines;
 }
 
@@ -155,8 +161,9 @@ export async function readWhatEntryLineHolds(
   pending: readonly PendingEffect[],
   underWay: Pick<ReadonlySet<StreamId>, "has">,
   urgent: ReadonlySet<StreamId>,
+  policy: PolicyOfEntry,
 ): Promise<HeldByEntryLine> {
-  const lines = await readEntryLines(tx, open, pending, urgent);
+  const lines = await readEntryLines(tx, open, pending, urgent, policy);
   const behind = new Set(lines.flatMap(({ goingOn }) => goingOn.behind));
   const heldByBatches = findWhatBatchesHold(lines, open, pending, underWay);
   const { waiting: away } = await findStreamsAwayForTrunk(tx, pending);
@@ -173,17 +180,29 @@ export async function readWhatEntryLineHolds(
   };
 }
 
+function nameStreamsEnteringWith(
+  { standing }: EntryBatch,
+  stream: StreamId,
+): Pick<PositionInEntryLine, "entersWith"> {
+  const others = standing.map((each) => each.stream).filter((each) => each !== stream);
+  const isStanding = others.length < standing.length;
+  return isStanding && others.length > 0 ? { entersWith: others } : {};
+}
+
 export async function positionsInEntryLine(
-  app: Pick<Application, "store">,
+  app: Pick<Application, "policy" | "store">,
   streamsAsCreated: readonly LogOfStream[],
 ): Promise<ReadonlyMap<StreamId, PositionInEntryLine>> {
   const lines = await app.store.transaction(async (tx) => {
     const urgent = await readUrgentStreams(tx, streamsAsCreated, readEachLogOnce(tx));
-    return readEntryLines(tx, streamsAsCreated, await tx.pendingEffects(), urgent);
+    return readEntryLines(tx, streamsAsCreated, await tx.pendingEffects(), urgent, app.policy);
   });
   return new Map(
-    lines.flatMap(({ inTurn }) =>
-      inTurn.map((id, index) => [id, { position: index + 1, streamsInLine: inTurn.length }] as const),
+    lines.flatMap(({ inTurn, known: { batch } }) =>
+      inTurn.map((id, index) => {
+        const place = { position: index + 1, streamsInLine: inTurn.length };
+        return [id, { ...place, ...nameStreamsEnteringWith(batch, id) }] as const;
+      }),
     ),
   );
 }

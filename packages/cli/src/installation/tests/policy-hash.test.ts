@@ -137,6 +137,18 @@ describe("the hash of a policy", () => {
     expect(policyHashOf(policyInFile("order-of-rounds.yaml", ordering))).not.toBe(policyHashOf(policy));
   });
 
+  it("is the one that a policy had before streams could enter together, until two may", () => {
+    const hashOf = (name: string, more: string) => policyHashOf(policyInFile(name, `${WRITTEN}${more}`));
+    const leftOut = hashOf("one-at-a-time.yaml", "");
+    const readBefore: Policy = { ...policyInFile("before-entries-together.yaml", WRITTEN) };
+    expect(Reflect.deleteProperty(readBefore, "streamsEnteringTogether")).toBe(true);
+    expect(readBefore).not.toHaveProperty("streamsEnteringTogether");
+    expect(leftOut).toBe(policyHashOf(readBefore));
+    expect(hashOf("said-one.yaml", "streamsEnteringTogether: 1\n")).toBe(leftOut);
+    const ofMore = [2, 3].map((number) => hashOf(`${number}.yaml`, `streamsEnteringTogether: ${number}\n`));
+    expect(new Set([leftOut, ...ofMore]).size).toBe(3);
+  });
+
   it("is another one when the contenders take their turns in another order", () => {
     expect(policyHashOf(policyWithContenders("one", "two"))).not.toBe(
       policyHashOf(policyWithContenders("two", "one")),

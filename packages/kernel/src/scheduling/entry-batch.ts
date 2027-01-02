@@ -81,10 +81,10 @@ function gatherBatchAgainFromFirst({ putOnAnother }: Pick<EntryBatch, "putOnAnot
 
 function isEntryBatchUndone(batch: EntryBatch, inLine: StreamsInTurn, number: number): boolean {
   const standing = streamsThatStand(batch);
-  const [front] = standing.filter((stream) => inLine.includes(stream));
-  if (number === 1 && front !== undefined && front !== inLine[0]) return true;
-  if (batch.stage === "entering") return false;
-  return standing.length > number || !standing.every((stream) => inLine.includes(stream));
+  const [, ...behind] = inLine;
+  const standsBehindAnother = behind.some((stream) => standing.includes(stream));
+  if (number === 1 && standing.length === 1 && standsBehindAnother) return true;
+  return batch.stage !== "entering" && !standing.every((stream) => inLine.includes(stream));
 }
 
 function keepWhatLineStillHolds(

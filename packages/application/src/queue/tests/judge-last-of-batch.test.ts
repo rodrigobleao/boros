@@ -5,6 +5,7 @@ import { PROJECT_WITH_ENTRY_GATE } from "../../testing/entry-gates.ts";
 import { entriesInOrder, first, kindsInLogOf, second, third } from "../../testing/entry-line.ts";
 import { directoryOf, TEST_PROJECT, type TestApplication } from "../../testing/fakes.ts";
 import { letBatchBeJudged, PROJECT_WITH_UNHELD_GATE_ALONE } from "../../testing/judged-batch.ts";
+import { letEnterTogether } from "../../testing/projects.ts";
 import { keepTrunkFromBeingRead, readStanding, THREE } from "../../testing/put-in-batch.ts";
 import { historyOf, statusOf, tell } from "../../testing/requests.ts";
 import { SENDS_IN_ORDER, sendingsRecordedIn } from "../../testing/rounds-recorded.ts";
@@ -88,7 +89,7 @@ describe("the last of the streams that enter together", () => {
     const shop = await letBatchBeJudged(PAIR);
     const { app } = shop;
     const sentBefore = sendingsRecordedIn(await historyOf(app, first));
-    await shop.goOn({ ...app, policy: SENDS_IN_ORDER });
+    await shop.goOn({ ...app, policy: letEnterTogether(2, SENDS_IN_ORDER) });
     const head = app.world.memory.headOf(second);
     expect(sendingsRecordedIn(await historyOf(app, second)).at(-1)).toMatchObject({
       purpose: "integration",
@@ -108,7 +109,7 @@ describe("the last of the streams that enter together", () => {
       return hasFilesPassedByRemoteChecks(...asked);
     };
     const offered = world.memory.offered(second);
-    await shop.goOn({ ...app, policy: SENDS_IN_ORDER });
+    await shop.goOn({ ...app, policy: letEnterTogether(2, SENDS_IN_ORDER) });
     expect(world.memory.offered(second)).toBe(offered);
     expect(checks.judged).toHaveLength(judgedBefore);
     expect((await statusOf(app, second)).status).toBe("parked");

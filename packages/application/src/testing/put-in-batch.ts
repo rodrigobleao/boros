@@ -8,11 +8,13 @@ import { first, second, third } from "./entry-line.ts";
 import { FakeWorld, TEST_POLICY, type TestApplication, testApplication } from "./fakes.ts";
 import type { FakeGate } from "./gate-rounds.ts";
 import { MemoryStore } from "./memory-store.ts";
+import { letEnterTogether } from "./projects.ts";
 import { FakeRecords } from "./records.ts";
 import { oneStep, plan } from "./requests.ts";
 import { sayUrgency } from "./urgency.ts";
 
 const LONGER_THAN_ANY_PAUSE_MS = 60 * 60_000;
+const MOST_ENTERING_TOGETHER = 16;
 export const SHARED_FILE = "src/shared.ts";
 export const THREE = [first, second, third];
 
@@ -66,6 +68,7 @@ export async function leaveStreamsInLine(asked: WhatIsInLine = {}): Promise<Shop
   const startBoros = (ids: string) =>
     testApplication({ ...parts, project, store, world, checks, records, clock, ids: sequentialIds(ids) });
   const app = startBoros("before");
+  const oneAtTime = { ...app, policy: letEnterTogether(1, app.policy) };
   const answer = world.onRun;
   world.onRun = (request) => {
     const { stream, path } = request.workspace;
@@ -78,9 +81,9 @@ export async function leaveStreamsInLine(asked: WhatIsInLine = {}): Promise<Shop
     if (areUnheldGatesAway && gate.name === "sandbox") throw new Error("The disk was away.");
     return onGate(gate, ...given);
   };
-  for (const id of streams) await plan(app, id, oneStep);
+  for (const id of streams) await plan(oneAtTime, id, oneStep);
   if (urgent !== undefined) await sayUrgency(app, urgent, true);
-  await runUntilIdle(app);
+  await runUntilIdle(oneAtTime);
   Object.assign(world, { onIntegrate, putOwnCommitsOnTopOf, onGate });
   const letPauseEnd = () => clock.advance(LONGER_THAN_ANY_PAUSE_MS);
   const goOn = async (boros = app) => {
@@ -93,7 +96,8 @@ export async function leaveStreamsInLine(asked: WhatIsInLine = {}): Promise<Shop
 export type ShopWithTrunkHeld = ShopToPut & { readonly letTrunkMove: () => void };
 
 export async function letStreamsEnterTogether(asked: WhatIsInLine = {}): Promise<ShopWithTrunkHeld> {
-  const shop = await leaveStreamsInLine(asked);
+  const policy = letEnterTogether(MOST_ENTERING_TOGETHER, asked.policy);
+  const shop = await leaveStreamsInLine({ ...asked, policy });
   await keepByHand(shop.app, {});
   const { world } = shop.app;
   const { moveTrunkToLastOfBatch } = world;

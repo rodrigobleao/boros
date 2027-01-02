@@ -6,6 +6,7 @@ import { PROJECT_CHECKED_ONCE_WHOLE } from "../../testing/checked-projects.ts";
 import { PROJECT_WITH_ENTRY_GATE } from "../../testing/entry-gates.ts";
 import { entriesInOrder, first, further, second, third } from "../../testing/entry-line.ts";
 import { directoryOf, TEST_PROJECT, type TestApplication } from "../../testing/fakes.ts";
+import { letEnterTogether } from "../../testing/projects.ts";
 import {
   leaveStreamsInLine,
   letStreamsEnterTogether,
@@ -99,6 +100,14 @@ describe("a stream that is alone in the line", () => {
     expect(await readKnown(shop.app)).toBeUndefined();
   });
 
+  it("goes on so, one after the other, when a record is kept and the policy lets one enter at a time", async () => {
+    const shop = await leaveStreamsInLine({ policy: letEnterTogether(1) });
+    await keepByHand(shop.app, {});
+    await shop.goOn();
+    expect(entriesInOrder(shop.app)).toEqual(THREE);
+    expect(shop.putOn).toEqual([]);
+  });
+
   it.each([
     { record: "the record of a batch", isBatchKept: true, roundsAsked: 1 },
     { record: "no such record", isBatchKept: false, roundsAsked: 0 },
@@ -115,7 +124,10 @@ describe("a stream that is alone in the line", () => {
   );
 
   it("lets two enter together after one entered alone", async () => {
-    const shop = await leaveStreamsInLine({ streams: [first, second, third, further] });
+    const shop = await leaveStreamsInLine({
+      streams: [first, second, third, further],
+      policy: letEnterTogether(3),
+    });
     await keepByHand(shop.app, { nextMayHave: 1 });
     await shop.goOn();
     expect(entriesInOrder(shop.app)).toEqual([first, further]);

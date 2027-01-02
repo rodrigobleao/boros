@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Closing, type WorkStore } from "@boros/application";
-import { listTroubles } from "@boros/application/testing";
+import { listTroubles, TEST_POLICY } from "@boros/application/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type HeldBench, ON_TRIAL, openHeldBench } from "../../testing/held-bench.ts";
 import { workOnceTrialCloses } from "../hold-on-trial.ts";
@@ -43,7 +43,7 @@ function holdVersion() {
     };
     const ending = { say: (line: string) => lines.push(line), end: (code: number) => codes.push(code) };
     const version = {
-      app: { store, troubles },
+      app: { policy: TEST_POLICY, store, troubles },
       closing,
       running: ON_TRIAL,
       dataDir: bench.dataDir,

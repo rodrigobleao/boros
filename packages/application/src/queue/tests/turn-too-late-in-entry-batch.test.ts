@@ -81,7 +81,7 @@ describe("a turn in a batch that is carried out once the line is another", () =>
     await shop.goOn();
     isRemoteAway = false;
     const pending = await findWorkNotBegun(app, second);
-    const turn = await app.store.transaction((tx) => takeTurnInEntryBatch(tx, pending));
+    const turn = await app.store.transaction((tx) => takeTurnInEntryBatch(tx, pending, app.policy));
     if (turn === undefined) throw new Error("It is not the turn of the last.");
     expect([pending.effect.kind, turn.kind]).toEqual(["AwaitChecks", "is_judged_for_all"]);
     const goOn = await takeUpTurn(app, second, turn);

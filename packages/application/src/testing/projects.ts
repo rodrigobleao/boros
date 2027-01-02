@@ -6,6 +6,10 @@ import { type ProjectConfig, ProjectConfigSchema, type ProjectDirectory } from "
 /** The defaults of the policy, with a runtime that exists only in tests. */
 export const TEST_POLICY: Policy = PolicySchema.parse({ routes: { implement: { runtime: "fake" } } });
 
+export function letEnterTogether(streamsEnteringTogether: number, policy: Policy = TEST_POLICY): Policy {
+  return PolicySchema.parse({ ...policy, streamsEnteringTogether });
+}
+
 export const FORECAST_OF_TEST_POLICY = { costMicroUsd: 50_000_000, basis: "policy", streams: 0 };
 
 /**
