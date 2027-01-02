@@ -1,8 +1,8 @@
-import { type StreamId, StreamIdSchema } from "@boros/kernel";
+import { type StreamId, StreamIdSchema, type StreamState } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
-import { UnreadableLog } from "../log/log.ts";
+import { logOf, UnreadableLog } from "../log/log.ts";
 import type { Awaitable, StoredEvent, WorkStore } from "../ports.ts";
-import { opened, planned, steps, stored } from "./stored.ts";
+import { opened, parked, planned, steps, stored } from "./stored.ts";
 import { TOO_LONG, WHY_TOO_LONG } from "./unreadable.ts";
 
 const books = StreamIdSchema.parse("stream-a");
@@ -10,6 +10,7 @@ const maps = StreamIdSchema.parse("stream-b");
 
 const STARTED = { type: "PlanningStarted", route: { runtime: "fake" } };
 const TAKEN_UP = { type: "StreamResumed" };
+const STEP_STARTED = { type: "RunStarted", step: 0, attempt: 1, route: { runtime: "fake" } };
 
 const eventAt = (stream: StreamId, sequence: number, body: unknown): StoredEvent =>
   stored(stream, sequence, sequence, body);
@@ -30,12 +31,15 @@ const failureOfReading = (store: WorkStore, stream: StreamId): Promise<unknown> 
     (failure: unknown) => failure,
   );
 
-function listObjectsHeldIn(value: unknown): object[] {
+const readState = (store: WorkStore, stream: StreamId): Promise<StreamState> =>
+  store.transaction(async (tx) => (await logOf(tx, stream)).state);
+
+export function listObjectsHeldIn(value: unknown): object[] {
   if (typeof value !== "object" || value === null) return [];
   return [value, ...Object.values(value).flatMap(listObjectsHeldIn)];
 }
 
-function canBeChanged(held: object): boolean {
+export function canBeChanged(held: object): boolean {
   const changes = [...Object.keys(held), "added"].map((key) => Reflect.set(held, key, "changed"));
   return changes.some((isDone) => isDone);
 }
@@ -147,6 +151,42 @@ export function describeLogInParts(
       expect(held).toHaveLength(namesOfHeld.length);
       expect(held.filter(canBeChanged)).toEqual([]);
       expect(await readWholeLog(store, books)).toEqual([eventAt(books, 1, plannedInTwoSteps)]);
+      await store.close();
+    });
+
+    it("gives the state that the database holds after a transaction that added events and asked for it was undone", async () => {
+      const store = await open();
+      const beside = await openBeside(store);
+      const cut = new Error("The process died before the end of the transaction.");
+      await appendTo(store, eventAt(books, 1, opened));
+      const beforeIt = await readState(store, books);
+      expect(beforeIt).toMatchObject({ status: "queued" });
+
+      const undone = store.transaction(async (tx) => {
+        await tx.append([eventAt(books, 2, STARTED)]);
+        expect((await logOf(tx, books)).state).toMatchObject({ status: "planning" });
+        throw cut;
+      });
+      await expect(undone).rejects.toThrow(cut);
+
+      expect(await readState(store, books)).toEqual(beforeIt);
+      await appendTo(beside, eventAt(books, 2, parked("It waits for a person.")));
+      expect(await readState(store, books)).toMatchObject({ status: "parked" });
+      await beside.close();
+      await store.close();
+    });
+
+    it("gives the state as it was after someone who received it tried to change it, at the top and deep inside", async () => {
+      const store = await open();
+      await appendTo(store, eventAt(books, 1, planned()), eventAt(books, 2, STEP_STARTED));
+      const running = { status: "running", plan: steps, attempt: 1, movement: { refusals: [] } };
+      const received = await readState(store, books);
+      expect(received).toMatchObject(running);
+
+      const held = listObjectsHeldIn(received);
+      expect(held.length).toBeGreaterThan(1);
+      expect(held.filter(canBeChanged)).toEqual([]);
+      expect(await readState(store, books)).toMatchObject(running);
       await store.close();
     });
   });

@@ -17,10 +17,11 @@ import {
   type Tier,
 } from "@boros/kernel";
 import type { Origin, StoredEvent } from "../ports.ts";
+import { applyEventsTo, stateKeptWithHistory } from "./history-with-state.ts";
 import { ranBy } from "./who-ran.ts";
 
 export function stateOf(history: readonly StoredEvent[]): StreamState {
-  return history.reduce((state, event) => evolve(state, event.body), ABSENT);
+  return stateKeptWithHistory(history) ?? applyEventsTo(ABSENT, history);
 }
 
 /** Where a stream belongs: the organization and the project of its first event. */

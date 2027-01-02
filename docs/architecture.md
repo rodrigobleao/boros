@@ -2956,8 +2956,10 @@ It is a projection: nothing is in it that the log does not say, and a stream tha
 The process keeps in memory the events that it read of each open stream, so a later reading asks the database only for the rows after the last one kept, and parses only those.
 The database stays the only truth: what a transaction read or added is kept only once its commit succeeded, and a process that starts has nothing kept.
 What is kept of a stream is dropped once the database no longer has it as open, whoever said so, at the end of the next transaction that reads a log or lists the open streams, so memory follows the open streams and not the history.
+The state of the stream is kept with that history, and goes away with it.
+When events are added, the state goes on from the one kept and only the added events are applied; a history made by hand or cut from another is still folded from its first event.
 A stream that is not open is read whole each time.
-Whoever receives a history can change nothing of it, neither the list nor anything inside an event.
+Whoever receives a history or its state can change nothing of it, neither the list nor anything inside an event or the state.
 
 The store keeps nine more things beside the log, which the log does not say.
 One is each run of a look at a project, with what it consumed, how it ended and the streams it opened, and what a daily reading found in the run that answered.

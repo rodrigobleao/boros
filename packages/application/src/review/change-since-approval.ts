@@ -1,9 +1,9 @@
 import type { CommitId } from "@boros/kernel";
 import { changedNothing } from "../log/history.ts";
-import { findLastApproval } from "../log/last-approval.ts";
 import type { Application, StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { type ChangeSinceApproval, MAX_DIFFERENCE_SHOWN_CHARS } from "./change-since-approval-told.ts";
+import { findLastApproval } from "./last-approval.ts";
 
 export async function readChangeSinceApproval(
   { workspaces }: Pick<Application, "workspaces">,

@@ -56,13 +56,6 @@ export class UnreadableLog extends Error {
   }
 }
 
-export function freezeWithAllItHolds<Value>(value: Value): Value {
-  if (typeof value !== "object" || value === null) return value;
-  for (const held of Object.values(value)) freezeWithAllItHolds(held);
-  Object.freeze(value);
-  return value;
-}
-
 /** A stream as its log gives it: the events that were read, and the state of the stream. */
 export type Log = {
   readonly history: readonly StoredEvent[];

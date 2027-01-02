@@ -13,7 +13,8 @@ import {
   type RefusalOfUpdateRead,
 } from "../installation/installation.ts";
 import { CursorSchema, type PlacedEvent } from "../log/cursor.ts";
-import { freezeWithAllItHolds, UnreadableLog, whyNoEvent } from "../log/log.ts";
+import { extendHistoryWithItsState, freezeWithAllItHolds } from "../log/history-with-state.ts";
+import { UnreadableLog, whyNoEvent } from "../log/log.ts";
 import { Turns } from "../log/turns.ts";
 import type { CheckOnTrunk } from "../merge/check-on-trunk.ts";
 import type {
@@ -144,7 +145,7 @@ function eventsIn(events: readonly StoredEvent[], stream: StreamId): readonly St
   const own = events.filter((event) => event.meta.stream === stream);
   const first = own.findIndex((event) => whyUnreadable(event) !== undefined);
   const why = own[first] && whyUnreadable(own[first]);
-  if (why === undefined) return Object.freeze(own);
+  if (why === undefined) return extendHistoryWithItsState([], own);
   throw new UnreadableLog(stream, own.slice(0, first), why);
 }
 

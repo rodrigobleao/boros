@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freezeWithAllItHolds } from "../log.ts";
+import { freezeWithAllItHolds } from "../history-with-state.ts";
 
 describe("a value that is frozen with all it holds", () => {
   it("is the value that was given, and no object in it can be changed, at any depth", () => {

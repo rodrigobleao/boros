@@ -111,8 +111,9 @@ export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./log
 export { leaveOutEventsBesideWork } from "./log/events-left-out.ts";
 export type { CommandResult } from "./log/handle-command.ts";
 export { changedNothing, openedAs, stateOf } from "./log/history.ts";
+export { extendHistoryWithItsState, freezeWithAllItHolds } from "./log/history-with-state.ts";
 export { type KeepingOfTroubles, keepOpenTroubles } from "./log/keep-open-troubles.ts";
-export { freezeWithAllItHolds, type Log, logOf, refusalOf, UnreadableLog, whyNoEvent } from "./log/log.ts";
+export { type Log, logOf, refusalOf, UnreadableLog, whyNoEvent } from "./log/log.ts";
 export {
   isTroubleStillShown,
   listTroublesToShow,
@@ -148,12 +149,7 @@ export {
   type WaitingInProject,
 } from "./notifications/waiting-for-owner.ts";
 export { type DrainEndedNotice, DrainEndedNoticeSchema } from "./orders/drain-notice.ts";
-export {
-  type AnswerToLift,
-  type AnswerToOrder,
-  giveOrderToHoldBack,
-  liftOrderToHoldBack,
-} from "./orders/give-order.ts";
+export * from "./orders/give-order.ts";
 export {
   OrderIdSchema,
   type OrderToHoldBack,

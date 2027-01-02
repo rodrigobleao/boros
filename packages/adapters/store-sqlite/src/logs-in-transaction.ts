@@ -1,5 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import { freezeWithAllItHolds, type StoredEvent, UnreadableLog } from "@boros/application";
+import {
+  extendHistoryWithItsState,
+  freezeWithAllItHolds,
+  type StoredEvent,
+  UnreadableLog,
+} from "@boros/application";
 import { type StreamId, StreamIdSchema } from "@boros/kernel";
 import { z } from "zod";
 import { A_STREAM_THAT_IS_OPEN, OPEN_STREAMS } from "./open-streams.ts";
@@ -59,7 +64,7 @@ export class LogsInTransaction {
   }
 
   private readRowsAfter({ events, lastSequence }: LogRead, stream: StreamId): LogRead {
-    const all = [...events];
+    const added: StoredEvent[] = [];
     let last = lastSequence;
     const rows = this.db.prepare(
       "select sequence, meta, body from events where stream = ? and sequence > ? order by sequence",
@@ -68,12 +73,12 @@ export class LogsInTransaction {
       const read = eventIn(row);
       if (read.kind === "unreadable") {
         this.forgetLogOf(stream);
-        throw new UnreadableLog(stream, all, read.why);
+        throw new UnreadableLog(stream, freezeWithAllItHolds([...events, ...added]), read.why);
       }
-      all.push(freezeWithAllItHolds(read.event));
+      added.push(read.event);
       last = SequenceRowSchema.parse(row).sequence;
     }
-    return { events: Object.freeze(all), lastSequence: last };
+    return { events: extendHistoryWithItsState(events, added), lastSequence: last };
   }
 
   private forgetLogOf(stream: StreamId): void {

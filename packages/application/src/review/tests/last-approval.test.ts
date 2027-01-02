@@ -1,7 +1,7 @@
 import { NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import { stateOf } from "../../log/history.ts";
 import { historyOfBodies, parked, passed, planned, rejected } from "../../testing/stored.ts";
-import { stateOf } from "../history.ts";
 import { findLastApproval } from "../last-approval.ts";
 
 const [FIRST, SECOND, THIRD] = ["a", "b", "c"].map((digit) => digit.repeat(40));
