@@ -36,6 +36,8 @@ function afterEvent(seen: Seen, event: StreamEvent): Seen {
       return { ...seen, again: 0 };
     case "EntryGatesAwaited":
       return { ...seen, againBeside: 0 };
+    case "StreamResumed":
+      return event.outsideTry?.asksAgain === "gates" ? { ...seen, again: 0, againBeside: 0 } : seen;
     case "ChecksAwaited":
       return event.purpose === "change" ? { ...seen, again: 0 } : seen;
     case "GatesAskedAgain": {
@@ -72,6 +74,20 @@ function stateOnceAskedAgain(before: StreamState, { gate, detail }: GateFailure)
   return { ...before, ...awaits, doubts, ask: lastNumberGiven(before) + 1, lastAsk: undefined };
 }
 
+type AwaitingEitherPart = Extract<StreamState, { status: "verifying" | "reverifying" }>;
+
+function isAwaitingChecksWithNoTry(state: StreamState): state is AwaitingEitherPart {
+  if (state.status !== "verifying" && state.status !== "reverifying") return false;
+  return state.awaits === "checks" && state.outsideTries.standing.length === 0;
+}
+
+function isRefusalOfStandingCause(events: readonly StreamEvent[]): boolean {
+  const [refusal, park] = events;
+  return (
+    refusal?.type === "GatesFailed" && park?.type === "StreamParked" && park.reason === "blocked_outside"
+  );
+}
+
 describe("gates that refuse the work, whatever else happens to the stream", () => {
   it("are asked again on the same work as many times as the policy says, and only then does the refusal count", async () => {
     await fc.assert(
@@ -79,7 +95,7 @@ describe("gates that refuse the work, whatever else happens to the stream", () =
         told(walk(steps, limits, picks, true), ({ again, againBeside }, { events }) => {
           const refusal = events.find((event) => event.type === "GatesFailed");
           expect(Math.max(again, againBeside)).toBeLessThanOrEqual(limits.gates.rerunsOnFailure);
-          if (refusal !== undefined) {
+          if (refusal !== undefined && !isRefusalOfStandingCause(events)) {
             expect(refusal.purpose === "entry" ? againBeside : again).toBe(limits.gates.rerunsOnFailure);
           }
         });
@@ -107,7 +123,7 @@ describe("gates that refuse the work, whatever else happens to the stream", () =
     await fc.assert(
       fc.property(plan, policy, choices, (steps, limits, picks) => {
         for (const { after } of walk(steps, limits, picks, true)) {
-          if (!("awaits" in after) || after.awaits !== "checks" || isUnheldRoundBesideChecks(after)) continue;
+          if (!isAwaitingChecksWithNoTry(after) || isUnheldRoundBesideChecks(after)) continue;
           waited += 1;
           for (const outcome of outcomes) {
             const report = { type: "ReportGates", ask: after.ask, outcome } as const;

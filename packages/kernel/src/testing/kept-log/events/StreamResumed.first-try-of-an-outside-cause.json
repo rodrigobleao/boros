@@ -1,0 +1,24 @@
+{
+  "meta": {
+    "id": "stock-count-event-12",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "stock-count",
+    "sequence": 12,
+    "causedBy": "stock-count-command-12",
+    "occurredAt": 1767002720000
+  },
+  "body": {
+    "type": "StreamResumed",
+    "outsideTry": {
+      "number": 1,
+      "because": {
+        "kind": "wait_over"
+      },
+      "asksAgain": "gates"
+    }
+  }
+}

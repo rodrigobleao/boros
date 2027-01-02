@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type Effect, effectsAfter } from "../effects/effects.ts";
 import { type StreamCommand, StreamCommandSchema } from "../state/commands.ts";
 import type { StreamEvent } from "../state/events.ts";
+import type { Progress } from "../state/progress.ts";
 import { ABSENT, type StreamState } from "../state/state.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
 import { checkingWholeChange } from "../testing/telling.ts";
@@ -38,8 +39,15 @@ function leaveOutUnnoticedChanges(event: StreamEvent): StreamEvent {
   return bare;
 }
 
+function leaveOutMendOfRefusedRound({ refusedRound }: Progress): object {
+  return { refusedRound: refusedRound && { ...refusedRound, openMend: undefined } };
+}
+
 function leaveOutOpenMends(state: StreamState): object {
-  const withoutOpenMend = "openMend" in state ? { ...state, openMend: undefined } : { ...state };
+  const withoutOpenMend =
+    "openMend" in state
+      ? { ...state, openMend: undefined, ...leaveOutMendOfRefusedRound(state) }
+      : { ...state };
   if ("at" in withoutOpenMend) return { ...withoutOpenMend, at: leaveOutOpenMends(withoutOpenMend.at) };
   if ("endedAt" in withoutOpenMend && withoutOpenMend.endedAt !== undefined) {
     return { ...withoutOpenMend, endedAt: leaveOutOpenMends(withoutOpenMend.endedAt) };

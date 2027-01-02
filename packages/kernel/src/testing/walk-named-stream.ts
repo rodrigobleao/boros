@@ -1,6 +1,7 @@
 import { StreamIdSchema } from "../shared/ids.ts";
 import { EndingShortOfTrunkSchema, type StreamCommand } from "../state/commands.ts";
 import { isParkedAsAfterEnded, type StreamState } from "../state/state.ts";
+import { outsideTryWhileParked } from "./walk-outside-tries.ts";
 
 const FIRST_NAMED_BY_THE_WALKED = StreamIdSchema.parse("named-by-the-walked");
 const SECOND_NAMED_BY_THE_WALKED = StreamIdSchema.parse("also-named-by-the-walked");
@@ -24,6 +25,7 @@ export const replaceNamedStream: StreamCommand = {
   replacement: ASKED_AGAIN_UNDER_A_NEW_NAME,
 };
 
-export function toldOfNamedWhileParked(parked: StreamState, turn: number): StreamCommand[] {
-  return isParkedAsAfterEnded(parked) ? [endOfNamedStreamAt(turn), replaceNamedStream] : [];
+export function toldWhileParked(parked: StreamState, turn: number): StreamCommand[] {
+  if (isParkedAsAfterEnded(parked)) return [endOfNamedStreamAt(turn), replaceNamedStream];
+  return outsideTryWhileParked(parked, turn);
 }

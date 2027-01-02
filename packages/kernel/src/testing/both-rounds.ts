@@ -3,6 +3,7 @@ import type { Policy } from "../policy/policy.ts";
 import { type StreamCommand, StreamCommandSchema } from "../state/commands.ts";
 import type { StreamState } from "../state/state.ts";
 import { TEST_POLICY } from "./arbitraries.ts";
+import { roundKeptBy } from "./refused-work.ts";
 import {
   addressed,
   approved,
@@ -75,6 +76,11 @@ export function awaitingOnly(side: Side, limits: Policy = TEST_POLICY): StreamSt
 
 export function withoutNumbers(state: StreamState): object {
   return { ...state, ask: undefined };
+}
+
+export function withoutWordOfOtherRound(state: StreamState): object {
+  const { unheldBeside: _beside, ...round } = { unheldBeside: undefined, ...roundKeptBy(state) };
+  return { ...withoutNumbers(state), refusedRound: round };
 }
 
 export const couldNotRun = {

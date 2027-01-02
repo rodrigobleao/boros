@@ -90,6 +90,13 @@ const forNewVersion = (by: Actor = SYSTEM): Happened => ({
   body: { type: "StreamResumed", newVersion: { borosCommit: commitNumber(2), part: RULE } },
   meta: { actor: by },
 });
+const asOutsideTry = (by: Actor = SYSTEM): Happened => ({
+  body: {
+    type: "StreamResumed",
+    outsideTry: { number: 1, because: { kind: "wait_over" }, asksAgain: "gates" },
+  },
+  meta: { actor: by },
+});
 const events: fc.Arbitrary<Happened> = fc.oneof(
   fc.constant(byItself),
   actor.map((by) => happened("StreamResumed", by)),
@@ -137,15 +144,27 @@ describe("the revisits of a stream", () => {
     expect(revisitsSinceProgress([byItself, forNewVersion(OWNER), byItself])).toBe(2);
   });
 
-  it("are the same with such a take-up anywhere among the events as without it, whoever sent it", async () => {
-    await fc.assert(
-      fc.property(histories, actor, histories, (before, by, after) => {
-        expect(revisitsSinceProgress([...before, forNewVersion(by), ...after])).toBe(
-          revisitsSinceProgress([...before, ...after]),
-        );
-      }),
-    );
+  it("neither grow nor start over when it is tried again after a stop from outside", () => {
+    expect(revisitsSinceProgress([asOutsideTry()])).toBe(0);
+    expect(revisitsSinceProgress([byItself, asOutsideTry(), byItself])).toBe(2);
+    expect(eventsSinceProgress([byItself, asOutsideTry(OWNER)])).toEqual([byItself, asOutsideTry(OWNER)]);
   });
+
+  it.each([
+    { takeUp: "for a new version", takenUp: forNewVersion },
+    { takeUp: "after a stop from outside", takenUp: asOutsideTry },
+  ])(
+    "are the same with a take-up $takeUp anywhere among the events as without it, whoever sent it",
+    async ({ takenUp }) => {
+      await fc.assert(
+        fc.property(histories, actor, histories, (before, by, after) => {
+          expect(revisitsSinceProgress([...before, takenUp(by), ...after])).toBe(
+            revisitsSinceProgress([...before, ...after]),
+          );
+        }),
+      );
+    },
+  );
 
   it("count the ones for a failure of its own after it was taken up twice from a park as after_ended", () => {
     const waitedTwice = [parkedAfterEnded, byItself, parkedAfterEnded, byItself];

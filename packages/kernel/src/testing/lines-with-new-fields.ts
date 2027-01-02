@@ -60,6 +60,8 @@ export const VALID = {
   changeRead: { kind: "since_approval", approved: COMMIT },
   enteredWith: [STREAM, "price-list"],
   trunkMovedTo: COMMIT,
+  outsideTryBecause: { kind: "gone_on_stream", stream: STREAM },
+  outsideTry: { number: 1, because: { kind: "gone_on_stream", stream: STREAM }, asksAgain: "gates" },
 };
 export type NewField = keyof typeof VALID;
 
@@ -216,7 +218,7 @@ export const EVENTS_WITH_NEW_FIELDS: readonly Holder[] = [
     read: "event",
     line: { type: "StreamResumed" },
     inOutcome: false,
-    fields: ["newVersion", "orderedToGoOn"],
+    fields: ["newVersion", "orderedToGoOn", "outsideTry"],
   },
   {
     name: "GatesPassed",

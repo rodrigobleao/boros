@@ -27,6 +27,7 @@ import {
   copyUnnoticedChangesWhenTold,
   gatesPassedAsReported,
   parkWhenGateCouldNotRun,
+  parkWhenOutsideCauseStands,
 } from "./decide-step.ts";
 
 /** The rules of the change of a stream, from its last commit to the trunk. */
@@ -228,18 +229,21 @@ export function onGatesOfCommittedChange(
   const { purpose, refusedAs } = ROUND_OF_COMMITTED_CHANGE[state.status];
   if (outcome.kind === "passed") return accept([gatesPassedAsReported(purpose, outcome)]);
   if (outcome.kind === "could_not_run") return accept(parkWhenGateCouldNotRun(purpose, outcome));
-  const again = askedAgain(state, purpose, outcome, policy);
-  if (again.length > 0) return accept(again);
   const { gate, detail, writtenBySteps } = outcome;
   const refused = { gate, detail, ...(writtenBySteps === undefined ? {} : { writtenBySteps }) };
+  const failed: StreamEvent = {
+    type: "GatesFailed",
+    purpose,
+    ...refused,
+    ...copyTrunkUnderWhenNamed(outcome),
+    ...copyUnnoticedChangesWhenTold(outcome),
+  };
+  const parkedOutside = parkWhenOutsideCauseStands(state, outcome);
+  if (parkedOutside.length > 0) return accept([failed, ...parkedOutside]);
+  const again = askedAgain(state, purpose, outcome, policy);
+  if (again.length > 0) return accept(again);
   return accept([
-    {
-      type: "GatesFailed",
-      purpose,
-      ...refused,
-      ...copyTrunkUnderWhenNamed(outcome),
-      ...copyUnnoticedChangesWhenTold(outcome),
-    },
+    failed,
     ...sayHowMendOfRefusalGoes(state, outcome, policy),
     ...takeNextRung(state, policy, { kind: refusedAs, ...refused }),
   ]);

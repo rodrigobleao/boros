@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "id": "stock-count-event-15",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "stock-count",
+    "sequence": 15,
+    "causedBy": "stock-count-command-15",
+    "occurredAt": 1767002900000
+  },
+  "body": {
+    "type": "StreamResumed",
+    "outsideTry": {
+      "number": 2,
+      "because": {
+        "kind": "gone_on_stream",
+        "stream": "order-export"
+      },
+      "asksAgain": "gates"
+    }
+  }
+}

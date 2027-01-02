@@ -1,0 +1,6 @@
+{
+  "type": "ResumeStream",
+  "outsideTryBecause": {
+    "kind": "wait_over"
+  }
+}

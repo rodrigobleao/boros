@@ -6,6 +6,7 @@ import type { UnnoticedChanges } from "../plan/unnoticed.ts";
 import type { Policy } from "../policy/policy.ts";
 import { describeStepFailure, takeNextRung } from "../retry/ladder.ts";
 import { StreamEventSchema } from "../state/events.ts";
+import { findStandingCause } from "../state/refused-round.ts";
 import type { StreamState } from "../state/state.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
 import { answers, apply, lastState, type Turn, walk } from "../testing/walk.ts";
@@ -55,8 +56,10 @@ function brokenIn(turns: readonly Turn[]): Broken[] {
   return turns.flatMap((turn) => {
     const { before: state, command, events } = turn;
     if (state.status !== "reverifying" || command.type !== "ReportGates") return [];
+    if (command.ask !== state.ask) return [];
     if (command.outcome.kind !== "failed" || events[0]?.type !== "GatesFailed") return [];
     const { gate, detail, ...told } = command.outcome;
+    if (findStandingCause(state.outsideTries, { gate, refusedBy: state.awaits }) !== undefined) return [];
     const { trunkUnder, unnoticedChanges } = told;
     const feedback = { kind: "broken_after_rebase", gate, detail } as const;
     return [{ turn, state, feedback, trunkUnder, unnoticedChanges }];

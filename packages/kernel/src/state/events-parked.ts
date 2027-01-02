@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { CauseLiesInSchema } from "../plan/part-of-boros.ts";
+import { CauseLiesInSchema, NewVersionSchema } from "../plan/part-of-boros.ts";
 import { CommitIdSchema, ParkReasonSchema, SummarySchema } from "../plan/plan.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
-import { OutsideCauseSchema } from "./refused-round.ts";
+import { OutsideCauseSchema, OutsideTrySchema } from "./refused-round.ts";
 
 export const streamParkedSchema = z.object({
   type: z.literal("StreamParked"),
@@ -13,4 +13,12 @@ export const streamParkedSchema = z.object({
   causeLiesIn: CauseLiesInSchema.optional(),
   borosCommit: CommitIdSchema.optional(),
   outsideCause: OutsideCauseSchema.optional(),
+});
+
+export const streamResumedSchema = z.object({
+  type: z.literal("StreamResumed"),
+  repair: z.literal(true).optional(),
+  newVersion: NewVersionSchema.optional(),
+  orderedToGoOn: z.literal(true).optional(),
+  outsideTry: OutsideTrySchema.optional(),
 });

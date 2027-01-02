@@ -37,7 +37,7 @@ import {
 } from "./walk-conditions.ts";
 import { ANOTHER_COMMIT, CHANGES, DIAGNOSIS, SOME_PLAN } from "./walk-examples.ts";
 import { integrationReportsAt, lastGatesReportsAt } from "./walk-integration.ts";
-import { endOfNamedStreamAt, replaceNamedStream, toldOfNamedWhileParked } from "./walk-named-stream.ts";
+import { endOfNamedStreamAt, replaceNamedStream, toldWhileParked } from "./walk-named-stream.ts";
 import { planningReportsAt } from "./walk-plannings.ts";
 
 /**
@@ -257,7 +257,7 @@ const EIGHT = 8;
  */
 function outOfPlaceAt(state: StreamState, plan: Plan, turn: number, rest: number) {
   const takenUp = state.status === "parked" && rest % 2 === 0;
-  const told = takenUp ? [...steering(), ...toldOfNamedWhileParked(state, turn)] : noise(state, plan, turn);
+  const told = takenUp ? [...steering(), ...toldWhileParked(state, turn)] : noise(state, plan, turn);
   return pick(told, Math.floor(rest / 2));
 }
 

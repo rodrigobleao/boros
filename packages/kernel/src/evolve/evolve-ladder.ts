@@ -9,6 +9,7 @@ import {
   progressWithoutStatusFields,
   WITH_NO_SESSION_BEFORE,
 } from "../state/progress.ts";
+import { countOutsideTriesAnew } from "../state/refused-round.ts";
 import type { Hold, StreamState } from "../state/state.ts";
 
 /** What becomes of a stream on each rung of the ladder that its step climbs when it keeps failing. */
@@ -134,6 +135,7 @@ function afterReplanning(state: StreamState, event: ReplanningEnded): StreamStat
     letIn: undefined,
     refusedRound: undefined,
     openMend: undefined,
+    outsideTries: countOutsideTriesAnew(state.outsideTries),
     hold: state.holdOfRun,
   };
 }

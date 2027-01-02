@@ -5,6 +5,7 @@ import type { Policy } from "../policy/policy.ts";
 import { type Instant, InstantSchema } from "../shared/instant.ts";
 import { MS_PER_MINUTE } from "../shared/units.ts";
 import type { StreamEvent } from "../state/events.ts";
+import type { OutsideTry } from "../state/refused-round.ts";
 
 const PASSING: ReadonlySet<ParkReason> = new Set([
   "effect_failed",
@@ -44,14 +45,19 @@ export type Happened = {
     | {
         readonly type: Exclude<StreamEvent["type"], Park["type"]>;
         readonly newVersion?: NewVersion | undefined;
+        readonly outsideTry?: OutsideTry | undefined;
       };
   readonly meta: { readonly actor: Actor };
 };
 
+function isResumeWithNoCauseSaid(body: Happened["body"]): boolean {
+  if (body.type !== "StreamResumed") return false;
+  return body.newVersion === undefined && body.outsideTry === undefined;
+}
+
 /** Whether an event says the stream moved on. Its owner taking it up is a word that boros heeds as new. */
 function isProgress({ body, meta }: Happened): boolean {
-  if (body.type === "StreamResumed") return body.newVersion === undefined && meta.actor.kind !== "system";
-  return PROGRESS.has(body.type);
+  return isResumeWithNoCauseSaid(body) ? meta.actor.kind !== "system" : PROGRESS.has(body.type);
 }
 
 export function eventsSinceProgress<Event extends Happened>(history: readonly Event[]): readonly Event[] {
@@ -64,13 +70,7 @@ export function revisitsSinceProgress(history: readonly Happened[]): number {
   for (const event of history) {
     if (event.body.type === "StreamParked") lastParkedFor = event.body.reason;
     if (isProgress(event)) revisits = 0;
-    else if (
-      event.body.type === "StreamResumed" &&
-      event.body.newVersion === undefined &&
-      lastParkedFor !== "after_ended"
-    ) {
-      revisits += 1;
-    }
+    else if (isResumeWithNoCauseSaid(event.body) && lastParkedFor !== "after_ended") revisits += 1;
   }
   return revisits;
 }

@@ -41,6 +41,8 @@ function readFolderAfter(folder: Folder, event: StreamEvent): Folder {
       return withOtherWork;
     case "RequestCalledInvalid":
       return event.work === "run" ? withOtherWork : folder;
+    case "StreamResumed":
+      return event.outsideTry?.asksAgain === "gates" ? { ...folder, refused: undefined } : folder;
     case "StreamParked":
       return folder.hasRunUnderWay ? withOtherWork : folder;
     case "StepRetryGranted":

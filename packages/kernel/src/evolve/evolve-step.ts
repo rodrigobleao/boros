@@ -9,6 +9,7 @@ import {
   progressWithoutStatusFields,
 } from "../state/progress.ts";
 import { readWhatRefusalIsAbout } from "../state/refusal.ts";
+import { countOutsideTriesAnew } from "../state/refused-round.ts";
 import type { StreamState } from "../state/state.ts";
 
 function outsideOfStepsAfterSeal(
@@ -110,6 +111,7 @@ export function progressOnceStepSealed(sealing: Progress, event: EventOf<"StepSe
     outsideOfSteps: outsideOfStepsAfterSeal(sealing, event),
     movement: movementAfterSeal(sealing),
     passedTimeLimit: false,
+    outsideTries: countOutsideTriesAnew(sealing.outsideTries),
     partOfBoros: sealing.allSealed ? sealing.partOfBoros : undefined,
     owedRound: isRoundOwed(sealing) ? "owed" : "none",
   };

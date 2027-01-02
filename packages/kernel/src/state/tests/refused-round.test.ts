@@ -45,6 +45,7 @@ const FIRST_TRY = {
   replans: 0,
   passedTimeLimit: false,
   letIn: undefined,
+  openMend: undefined,
 };
 
 const onTopOfTrunk = () => told(TEST_POLICY, reviewing(), approved, rebasedAs(REBASED)).after;
@@ -65,7 +66,14 @@ const ROUNDS = [
   {
     of: "the whole change",
     judged: checkingWholeChange(),
-    round: { ...FIRST_TRY, purpose: "change", refusedBy: "checks", head: SEALED, reviewRound: 0 },
+    round: {
+      ...FIRST_TRY,
+      purpose: "change",
+      refusedBy: "checks",
+      head: SEALED,
+      oncePassed: "assessment",
+      reviewRound: 0,
+    },
     judgedBy: "checks",
   },
   {

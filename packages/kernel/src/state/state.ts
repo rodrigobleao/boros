@@ -309,7 +309,7 @@ export function isWhereLadderEnds(state: StreamState): state is WhereLadderEnds 
   return WHERE_LADDER_ENDS.has(state.status);
 }
 
-type Parked = Extract<StreamState, { status: "parked" }>;
+export type Parked = Extract<StreamState, { status: "parked" }>;
 
 /** Why a parked stream stopped first. A cancel that came after does not change what going on means. */
 export function stoppedFor(state: Pick<Parked, "reason" | "cancelledFrom">): ParkReason {

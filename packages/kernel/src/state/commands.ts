@@ -35,6 +35,7 @@ import { ChecksSentSchema, ChecksToldStuckSchema, StuckChecksWentOnSchema } from
 import { EnteredTogetherSchema } from "./events-trunk.ts";
 import { InvalidRequestSchema } from "./invalid-request.ts";
 import { ProcessesEndedSchema, WorkStartLostSchema } from "./processes-ended.ts";
+import { WhyTriedNowSchema } from "./refused-round.ts";
 import { ReadingSchema, TrunkOutcomeSchema } from "./trunk.ts";
 
 /**
@@ -290,7 +291,11 @@ export const StreamCommandSchema = z.discriminatedUnion("type", [
     why: SummarySchema.min(1).optional(),
     integrationNotBegun: z.literal(true).optional(),
   }),
-  z.object({ type: z.literal("ResumeStream"), newVersionRuns: z.literal(true).optional() }),
+  z.object({
+    type: z.literal("ResumeStream"),
+    newVersionRuns: z.literal(true).optional(),
+    outsideTryBecause: WhyTriedNowSchema.optional(),
+  }),
   z.object({ type: z.literal("AuthorizeStream"), head: CommitPrefixSchema.optional() }),
   z.object({ type: z.literal("SayUrgency"), urgent: z.boolean() }),
   z.object({ type: z.literal("GivePlace"), toldAt: InstantSchema.optional() }),

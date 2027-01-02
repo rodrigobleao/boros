@@ -16,8 +16,10 @@ import {
   SIDES,
   toldBy,
   withoutNumbers,
+  withoutWordOfOtherRound,
   worldFailed,
 } from "../../testing/both-rounds.ts";
+import { roundKeptBy } from "../../testing/refused-work.ts";
 import {
   authorize,
   cancel,
@@ -166,13 +168,15 @@ describe.each(SIDES)("of the two rounds before the trunk, the %s", (side) => {
     const otherPassed = toldBy(other, TEST_POLICY, both, passed).after;
     const refusedLast = toldBy(side, TEST_POLICY, otherPassed, refusedAtOnceBy("tests"));
     const alone = told(TEST_POLICY, awaitingOnly(side), refusedAtOnceBy("tests"));
+    expect(roundKeptBy(refusedFirst.after)).toHaveProperty("unheldBeside", both.unheld);
+    expect(withoutNumbers(refusedLast.after)).toStrictEqual(withoutNumbers(alone.after));
     for (const turn of [refusedFirst, refusedLast]) {
       expect(turn.events).toStrictEqual(alone.events);
       expect(turn.events).toMatchObject([
         { type: "GatesFailed", purpose },
         { type: "StepRetryGranted", attempt: 2, feedback: { kind: refusedAs, ...REFUSAL } },
       ]);
-      expect(withoutNumbers(turn.after)).toStrictEqual(withoutNumbers(alone.after));
+      expect(withoutWordOfOtherRound(turn.after)).toStrictEqual(withoutWordOfOtherRound(alone.after));
       expect(askOf(turn.after)).toBe(numberOf("unheld gates", both));
       expect(effectsOfTurn(turn)).toEqual([]);
       for (const each of SIDES) expectStaleUnder(numberOf(each, both), turn.after);
@@ -190,12 +194,12 @@ describe.each(SIDES)("of the two rounds before the trunk, the %s", (side) => {
       state.status === "analyzing" ? told(limits, state, noAnalysis).after : state,
     );
     if (parked?.status !== "parked" || parkedAlone?.status !== "parked") throw new Error("It goes on.");
-    expect({ ...parked, at: withoutNumbers(parked.at) }).toStrictEqual({
+    expect({ ...parked, at: withoutWordOfOtherRound(parked.at) }).toStrictEqual({
       ...parkedAlone,
-      at: withoutNumbers(parkedAlone.at),
+      at: withoutWordOfOtherRound(parkedAlone.at),
     });
-    expect(withoutNumbers(told(limits, parked, resume).after)).toStrictEqual(
-      withoutNumbers(told(limits, parkedAlone, resume).after),
+    expect(withoutWordOfOtherRound(told(limits, parked, resume).after)).toStrictEqual(
+      withoutWordOfOtherRound(told(limits, parkedAlone, resume).after),
     );
   });
 

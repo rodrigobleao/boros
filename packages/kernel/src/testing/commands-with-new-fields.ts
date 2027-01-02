@@ -40,7 +40,7 @@ export const COMMANDS_WITH_NEW_FIELDS: readonly Holder[] = [
     read: "command",
     line: { type: "ResumeStream" },
     inOutcome: false,
-    fields: ["newVersionRuns"],
+    fields: ["newVersionRuns", "outsideTryBecause"],
   },
   {
     name: "ReportRun",

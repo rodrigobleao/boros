@@ -38,6 +38,8 @@ const NEW_FIELDS: ReadonlySet<string> = new Set<NewField>([
   "changeRead",
   "enteredWith",
   "trunkMovedTo",
+  "outsideTryBecause",
+  "outsideTry",
 ]);
 
 const NOT_COMMIT_IDS: readonly unknown[] = [
@@ -80,6 +82,14 @@ const NOT_NEW_VERSIONS: readonly unknown[] = [
   ...NOT_COMMIT_IDS.map((borosCommit) => ({ borosCommit, part: VALID.partOfBoros })),
   ...NOT_PARTS_OF_BOROS.map((part) => ({ borosCommit: VALID.borosCommit, part })),
 ];
+const NOT_WHYS_TRIED_NOW: readonly unknown[] = [
+  "wait_over",
+  {},
+  null,
+  { kind: "wait" },
+  { kind: "gone_on_stream" },
+  ...NOT_STREAM_IDS.map((stream) => ({ kind: "gone_on_stream", stream })),
+];
 const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
   base: NOT_COMMIT_IDS,
   commit: NOT_COMMIT_IDS,
@@ -116,6 +126,15 @@ const WRONG_VALUES: Readonly<Record<NewField, readonly unknown[]>> = {
   ],
   enteredWith: [[], "price-list", null, ...NOT_STREAM_IDS.map((name) => ["price-list", name])],
   trunkMovedTo: NOT_COMMIT_IDS,
+  outsideTryBecause: NOT_WHYS_TRIED_NOW,
+  outsideTry: [
+    1,
+    {},
+    null,
+    ...[0, -1, 1.5, "1", undefined].map((number) => ({ ...VALID.outsideTry, number })),
+    ...["checks", undefined].map((asksAgain) => ({ ...VALID.outsideTry, asksAgain })),
+    ...[undefined, ...NOT_WHYS_TRIED_NOW].map((because) => ({ ...VALID.outsideTry, because })),
+  ],
   gates: [...NOT_GATE_NAMES.map((name) => ["tests", name]), "tests", [["tests"]]],
 };
 

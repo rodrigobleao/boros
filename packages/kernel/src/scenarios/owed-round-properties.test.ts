@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Effect } from "../effects/effects.ts";
 import type { StreamEvent } from "../state/events.ts";
 import { isOwedRoundAwaited } from "../state/evolution.ts";
+import { findStandingCause } from "../state/refused-round.ts";
 import { isUnfinished, wantsPlace } from "../state/state.ts";
 import { plan, policy } from "../testing/arbitraries.ts";
 import { reviewingShortMend } from "../testing/short-mends.ts";
@@ -80,7 +81,10 @@ describe("a stream whose mend went the short way, whatever else happens to it", 
 
   it("opens no short mend when the round owed is refused, and says that it was that round", () => {
     const refusals = turnsOfWalks.filter(
-      ({ before, events }) => isOwedRoundAwaited(before) && events[0]?.type === "GatesFailed",
+      ({ before, events: [refusal] }) =>
+        isOwedRoundAwaited(before) &&
+        refusal?.type === "GatesFailed" &&
+        findStandingCause(before.outsideTries, { gate: refusal.gate, refusedBy: "checks" }) === undefined,
     );
     expect(refusals.length).toBeGreaterThan(0);
     for (const { events } of refusals) {

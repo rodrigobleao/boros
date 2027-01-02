@@ -3,6 +3,7 @@ import { FIRST_ATTEMPT, FIRST_STEP, NOTHING_ASKED } from "../plan/plan.ts";
 import { type EventOf, from, holdOf, inconsistent, isIn, keptAtStart } from "../state/evolution.ts";
 import { MOVEMENT_OF_NEW_PLAN } from "../state/movement.ts";
 import { NOT_GIVING_PLACE } from "../state/progress.ts";
+import { NO_OUTSIDE_TRIES } from "../state/refused-round.ts";
 import type { StreamState } from "../state/state.ts";
 
 /** What becomes of a stream when it is planned: its planning starts, gives its steps, or gives none. */
@@ -79,6 +80,7 @@ export function afterPlanned(state: StreamState, event: EventOf<"StreamPlanned">
     refusedRound: undefined,
     openMend: undefined,
     owedRound: "none",
+    outsideTries: NO_OUTSIDE_TRIES,
     ask: planned.ask,
     otherHolds: planned.otherHolds,
     hold: undefined,

@@ -26,6 +26,7 @@ import { markRiskPatternsToCome } from "./patterns-to-come.ts";
 import { forgeReadsUnder, isPlaceMarkedUnder } from "./settings-from-draws.ts";
 import { CHANGES } from "./walk.ts";
 import { shortMendLinesAt } from "./walk-mends.ts";
+import { chooseOutsideTriesFrom } from "./walk-outside-tries.ts";
 
 /** Generators of valid kernel values for property tests. Each one goes through the real schema. */
 
@@ -280,7 +281,8 @@ export const policy = policyWithoutLimitOnSteps.map((limits) => {
   const risk = markRiskPatternsToCome(limits.risk, isPlaceMarkedUnder(limits));
   const gates = { ...limits.gates, shortMendLines: shortMendLinesAt(limits.quota.longestHoldMinutes) };
   const forgeReads = forgeReadsUnder(limits);
-  return PolicySchema.parse({ ...limits, maxStepsPerStream, risk, gates, forgeReads });
+  const outsideTries = chooseOutsideTriesFrom(limits.revisit);
+  return PolicySchema.parse({ ...limits, maxStepsPerStream, risk, gates, forgeReads, outsideTries });
 });
 
 export function carryingEveryPlanWhole(limits: Policy): Policy {

@@ -5,6 +5,7 @@ import { RouteSchema } from "../plan/run.ts";
 import { ForgeReadsSchema } from "./forge-reads.ts";
 import { GatesSchema } from "./gates.ts";
 import { HealthSchema } from "./health.ts";
+import { OutsideTriesSchema } from "./outside-tries.ts";
 import { UpdateTrialSchema } from "./update-trial.ts";
 import { BackupSchema, DiskSchema, WorkspacesSchema } from "./upkeep.ts";
 
@@ -320,6 +321,7 @@ export const PolicySchema = z
     revisit: RevisitSchema.default(RevisitSchema.parse({})),
     effectTries: EffectTriesSchema.default(EffectTriesSchema.parse({})),
     forgeReads: ForgeReadsSchema.default(ForgeReadsSchema.parse({})),
+    outsideTries: OutsideTriesSchema.default(OutsideTriesSchema.parse({})),
     risk: RiskSchema.default(RiskSchema.parse({})),
     gates: GatesSchema.default(GatesSchema.parse({})),
     review: ReviewSchema.default(ReviewSchema.parse({})),

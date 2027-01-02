@@ -1,0 +1,6 @@
+{
+  "type": "ResumeStream",
+  "outsideTryBecause": {
+    "kind": "gone_on_trunk"
+  }
+}
