@@ -39,7 +39,7 @@ import { analystEventSchemas } from "./events-analyst.ts";
 import { remoteChecksEventSchemas, steeringBesideWorkSchemas } from "./events-beside-work.ts";
 import { streamParkedSchema, streamResumedSchema } from "./events-parked.ts";
 import { placeEventSchemas, ranFields, setupCouldNotRunSchema, startConditionFields } from "./events-run.ts";
-import { EnteredTogetherSchema, trunkEventSchemas } from "./events-trunk.ts";
+import { EnteredTogetherSchema, joinedClashEventSchemas, trunkEventSchemas } from "./events-trunk.ts";
 import { requestCalledInvalidSchema } from "./invalid-request.ts";
 import { processEventSchemas } from "./processes-ended.ts";
 
@@ -252,6 +252,7 @@ const changeEventsUpToTheMerge = [
   z.object({ type: z.literal("EntryGatesAwaited") }),
   z.object({ type: z.literal("OwedRoundAwaited") }),
   z.object({ type: z.literal("StreamRebased"), head: CommitIdSchema, onto: CommitIdSchema.optional() }),
+  ...joinedClashEventSchemas,
   z.object({ type: z.literal("StreamMerged"), commit: CommitIdSchema, ...EnteredTogetherSchema.shape }),
 ] as const;
 export const steeringEventSchemas = [

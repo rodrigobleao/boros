@@ -8,7 +8,7 @@ import { isInFlight, isUnfinished, type StreamState, wantsPlace } from "../state
 
 const choices = fc.array(fc.nat(), { maxLength: 120, size: "max" });
 const drawnWalks = (
-  await fc.sample(fc.tuple(plan, policyWithLadderSoonAtItsEnd, choices), { numRuns: 1_500, seed: 24 })
+  await fc.sample(fc.tuple(plan, policyWithLadderSoonAtItsEnd, choices), { numRuns: 4_000, seed: 24 })
 ).map(([steps, limits, picks]) => ({ limits, turns: walk(steps, limits, picks, true) }));
 const turnsProving = drawnWalks.flatMap(({ limits, turns }) =>
   turns.filter(({ after }) => after.status === "proving").map((turn) => ({ limits, turn })),
@@ -20,7 +20,7 @@ function whatIsOwedAfter(owed: Owed, event: StreamEvent): Owed {
   if (event.type === "EntryGatesAwaited") return "last gates";
   if (owed !== "last gates") return owed;
   if (event.type === "GatesPassed" && event.purpose === "entry") return "last gates passed";
-  if (event.type === "StreamRebased") return "rebased";
+  if (event.type === "StreamRebased" || event.type === "ClashJoined") return "rebased";
   return event.type === "RunStarted" ? "sent back" : owed;
 }
 
@@ -38,7 +38,7 @@ function attemptOf(state: StreamState): number | undefined {
 
 function expectAnswerOfMovedTrunkTaken({ before, events, after }: Turn): void {
   const [event] = events;
-  if (event?.type === "StreamRebased") {
+  if (event?.type === "StreamRebased" || event?.type === "ClashJoined") {
     expect(after).toMatchObject({ status: "reverifying", head: event.head, awaits: "gates", doubts: [] });
     expect(attemptOf(after)).toBe(attemptOf(before));
   }
@@ -106,17 +106,19 @@ describe("a stream that was answered that its last gates are next, whatever else
       expectAnswerOfMovedTrunkTaken(answered);
       for (const { after } of [answered, ...later]) expect(after.status).not.toBe("inconsistent");
     }
-    expect([...answers].sort()).toEqual(["conflict", "rebased"]);
+    expect([...answers].sort()).toEqual(["conflict", "joined", "rebased"]);
   });
 
   it("leaves them for the trunk with the same head when they pass, and is read from the first when they refuse", () => {
     const answered = drawnWalks
       .flatMap(({ turns }) => turns)
-      .filter(({ before, events }) => before.status === "proving" && events.length > 0);
+      .filter(({ before, events }) => before.status === "proving" && events.length > 0)
+      .filter(({ command }) => command.type !== "SayUrgency");
     const seen = new Set(answered.map(({ events }) => events[0]?.type));
     for (const turn of answered) expectAnswerTaken(turn);
     expect([...seen].sort()).toEqual([
       "AnalystAskedAtLadderEnd",
+      "ClashJoined",
       "GatesAskedAgain",
       "GatesCouldNotRun",
       "GatesFailed",

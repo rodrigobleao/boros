@@ -11,7 +11,7 @@ import {
 } from "../merge/entry-line.ts";
 import { type ReaderOfLineOfProject, readLineOfProject } from "../merge/take-back-from-other.ts";
 import type { RoundOwed } from "../merge/way-onto-trunk.ts";
-import type { Application, PendingEffect } from "../ports.ts";
+import type { Application, Clock, PendingEffect } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { type EndOfEffect, keepBatchAsLineHasIt, TURN_ENDED } from "./judge-last-of-batch.ts";
 
@@ -31,8 +31,9 @@ const MAY_NOT_MOVE_TRUNK: RoundOwed = { kind: "round_owed" };
 async function findEntryInTurn(
   tx: ReaderOfLineOfProject,
   { stream, origin }: PendingEffect,
+  clock: Clock,
 ): Promise<EntryWithOthers | undefined> {
-  const line = await readLineOfProject(tx, origin);
+  const line = await readLineOfProject(tx, origin, clock);
   if (line?.goingOn.first !== stream) return undefined;
   const { batch } = line.known;
   if (batch.stage !== "passed" && batch.stage !== "entering") return undefined;
@@ -60,7 +61,7 @@ function answerWhatEachStillWaitsFor(
   pending: PendingEffect,
 ): Promise<void> {
   return app.store.transaction(async (tx) => {
-    const entry = await findEntryInTurn(tx, pending);
+    const entry = await findEntryInTurn(tx, pending, app.clock);
     if (entry === undefined) return;
     for (const { id, origin, stream, effect } of await listWorkOfIntegrations(tx, entry.batch)) {
       if (effect.kind !== "RunGates" && effect.kind !== "AwaitChecks") continue;
@@ -73,29 +74,29 @@ function answerWhatEachStillWaitsFor(
 }
 
 function beginToEnterUnlessUndone(
-  { store }: Pick<Application, "store">,
+  { clock, store }: Pick<Application, "clock" | "store">,
   pending: PendingEffect,
 ): Promise<EntryWithOthers | undefined> {
   return store.transaction(async (tx) => {
     // why: a stream whose wait was just answered goes on by the work that the answer asked for, under a new name; held by "are answered as passed, whatever each still waits for, with the commit that was judged"
     if (!(await isStillPending(tx, pending))) return undefined;
-    const entry = await findEntryInTurn(tx, pending);
+    const entry = await findEntryInTurn(tx, pending, clock);
     if (entry === undefined) return undefined;
     for (const each of await listWorkOfIntegrations(tx, entry.batch))
       await recordThatIntegrationBegan(tx, each);
-    await keepBatchAsLineHasIt(tx, pending, { kind: "began_to_enter", head: entry.last.head });
+    await keepBatchAsLineHasIt(tx, pending, clock, { kind: "began_to_enter", head: entry.last.head });
     return entry;
   });
 }
 
 function makeBatchAgain(
-  { store }: Pick<Application, "store">,
+  { clock, store }: Pick<Application, "clock" | "store">,
   pending: PendingEffect,
   { batch }: EntryWithOthers,
 ): Promise<EndOfEffect> {
   return store.transaction(async (tx) => {
     await forgetThatIntegrationsBegan(tx, batch);
-    await keepBatchAsLineHasIt(tx, pending, { kind: "trunk_moved_from_outside" });
+    await keepBatchAsLineHasIt(tx, pending, clock, { kind: "trunk_moved_from_outside" });
     return TURN_ENDED;
   });
 }

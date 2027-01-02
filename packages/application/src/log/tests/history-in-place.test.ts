@@ -15,6 +15,7 @@ import {
 import { inPlaceAfter, sessionsInPlace } from "../history.ts";
 
 const head = "a".repeat(40);
+const joining = { head, from: "b".repeat(40), onto: "c".repeat(40) };
 const why = "It gave up.";
 const putOff = { runtime: "fake", until: 50, why: "The quota is spent.", usage: NO_USAGE };
 
@@ -61,6 +62,8 @@ const eventsThatEndNoSession = [
   { type: "EntryGatesAwaited" },
   { type: "OwedRoundAwaited" },
   { type: "StreamRebased", head },
+  { type: "ClashJoined", ...joining, files: { count: 1, paths: ["src/a.ts"] } },
+  { type: "JoiningUndone", ...joining, refusal: { kind: "clashed_again" } },
   { type: "StreamMerged", commit: head },
   { type: "ChangeRecorded", record: { address: "https://forge.test/shop/pull/7", number: 7 } },
   { type: "TrunkAskedAgain", gate: "verify", detail: "no" },
@@ -201,4 +204,20 @@ describe("a session that ends after an event that leaves the work on the route u
       expect(history.map(({ body }) => inPlaceAfter(body, true))).toEqual([true, true, false, true]);
     },
   );
+
+  it("is counted without the session that reads joined places, which is asked on the own route of its role", () => {
+    const review = {
+      type: "JoinedReviewAsked",
+      reviewer: { runtime: "fake", model: "the-own" },
+      next: "trunk",
+    };
+    const history = historyOfBodies("stream-1", [
+      [1, startedInPlace],
+      [2, succeeded],
+      [3, review],
+      [4, passed],
+    ]);
+    expect(sessionsInPlace(history)).toBe(1);
+    expect(history.map(({ body }) => inPlaceAfter(body, true))).toEqual([true, true, false, true]);
+  });
 });

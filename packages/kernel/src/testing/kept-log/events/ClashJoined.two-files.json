@@ -1,0 +1,24 @@
+{
+  "meta": {
+    "id": "order-dates-event-01",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-dates",
+    "sequence": 1,
+    "causedBy": "order-dates-command-01",
+    "occurredAt": 1767400060000
+  },
+  "body": {
+    "type": "ClashJoined",
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "from": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "onto": "dddddddddddddddddddddddddddddddddddddddd",
+    "files": {
+      "count": 2,
+      "paths": ["docs/orders.md", "src/orders/list.ts"]
+    }
+  }
+}

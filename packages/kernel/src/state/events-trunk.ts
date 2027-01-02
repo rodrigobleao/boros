@@ -1,8 +1,11 @@
 import { z } from "zod";
+import { CommitsOfJoiningSchema, JoinedClashSchema } from "../plan/clashing-paths.ts";
 import { PlaceSchema } from "../plan/place.ts";
 import { type CommitId, CommitIdSchema, SummarySchema } from "../plan/plan.ts";
-import { GateFailureSchema } from "../plan/run.ts";
+import { GateFailureSchema, RefusalOfJoiningSchema, RouteSchema } from "../plan/run.ts";
 import { StreamIdSchema } from "../shared/ids.ts";
+import type { StreamEvent } from "./events.ts";
+import { startConditionFields } from "./events-run.ts";
 
 export const MAX_STREAMS_ENTERED_WITH = 31;
 
@@ -43,3 +46,28 @@ export const trunkEventSchemas = [
   z.object({ type: z.literal("TrunkFailed"), ...GateFailureSchema.shape }),
   z.object({ type: z.literal("TrunkUnread"), why: SummarySchema }),
 ] as const;
+
+const NextAfterJoinedReviewSchema = z.enum(["trunk", "checks", "checks_and_last_gates"]);
+export type NextAfterJoinedReview = z.infer<typeof NextAfterJoinedReviewSchema>;
+
+const UndoneJoiningSchema = CommitsOfJoiningSchema.extend({ refusal: RefusalOfJoiningSchema });
+export type UndoneJoining = Readonly<z.infer<typeof UndoneJoiningSchema>>;
+
+export const joinedClashEventSchemas = [
+  z.object({ type: z.literal("ClashJoined"), ...JoinedClashSchema.shape }),
+  z.object({
+    type: z.literal("JoinedReviewAsked"),
+    reviewer: RouteSchema,
+    next: NextAfterJoinedReviewSchema,
+    ...startConditionFields,
+  }),
+  z.object({ type: z.literal("JoiningUndone"), ...UndoneJoiningSchema.shape }),
+] as const;
+
+export type EventOfJoinedClash = z.infer<(typeof joinedClashEventSchemas)[number]>;
+
+export const EVENTS_OF_JOINED_CLASH = ["ClashJoined", "JoinedReviewAsked", "JoiningUndone"] as const;
+
+export function isEventOfJoinedClash(event: StreamEvent): event is EventOfJoinedClash {
+  return EVENTS_OF_JOINED_CLASH.some((type) => type === event.type);
+}

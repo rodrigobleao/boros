@@ -30,12 +30,13 @@ import {
   sealed,
   start,
 } from "../../testing/telling.ts";
-import { commitNumber } from "../../testing/walk.ts";
+import { commitNumber, instantAt } from "../../testing/walk.ts";
 import { findHeadReadyToEnter, linesOfStreamsReadyToEnter, type StreamWithLog } from "../entry-line.ts";
 
 const ONLY_TEXT_ENTERS_BY_ITSELF = PolicySchema.parse({ ...TEST_POLICY, risk: { autonomy: "T0" } });
 const { text, manifest } = NAMED_CHANGES;
 const SHOP = originNamed("acme", "shop");
+const NOW = instantAt(100);
 const NOTHING_UNDER_WAY: ReadonlySet<StreamId> = new Set();
 
 const plan = { type: "PlanStream", intent: "a request", plan: ONE_STEP };
@@ -60,7 +61,7 @@ const readyAt = (id: string, instant: number, ...later: readonly Told[]) =>
   streamTold(id, [[instant, ...upToItsChange, changed(text)], ...later]);
 
 const linesOf = (streams: readonly StreamWithLog[], underWay = NOTHING_UNDER_WAY) =>
-  linesOfStreamsReadyToEnter(streams, underWay);
+  linesOfStreamsReadyToEnter(streams, NOW, underWay);
 
 const shopLine = (first: string, ...behind: string[]) => [{ ...SHOP, first, behind }];
 

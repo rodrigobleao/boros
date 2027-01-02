@@ -21,7 +21,7 @@ afterEach(() => {
 
 function holdVersion() {
   const opened = bench.openVersionOnTrial();
-  const { troubles } = opened;
+  const { clock, troubles } = opened;
   const state = { isStoreBroken: false, readings: 0 };
   const store: WorkStore = {
     close: () => {},
@@ -43,7 +43,7 @@ function holdVersion() {
     };
     const ending = { say: (line: string) => lines.push(line), end: (code: number) => codes.push(code) };
     const version = {
-      app: { store, troubles },
+      app: { clock, store, troubles },
       closing,
       running: ON_TRIAL,
       dataDir: bench.dataDir,

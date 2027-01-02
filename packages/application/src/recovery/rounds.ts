@@ -9,7 +9,14 @@ import {
   type StreamState,
 } from "@boros/kernel";
 import { clipTo } from "../agent/ask-runtime.ts";
-import { describeRefusal, describeWhyMendWentWhole, listPartsOfDiagnosis } from "../briefs/failures-told.ts";
+import {
+  describeRefusal,
+  describeUndoneJoining,
+  describeWayOfMend,
+  listPartsOfDiagnosis,
+  REVIEW_OF_JOINED_PLACES,
+  titleRoundOfJoining,
+} from "../briefs/failures-told.ts";
 import { ranBy } from "../log/who-ran.ts";
 import type { StoredEvent } from "../ports.ts";
 import { countWithNoun, oneLine } from "../shared/text.ts";
@@ -65,6 +72,10 @@ function titleRoundOpenedBy(body: Body, plan: Plan): string | undefined {
       return body.reviewer === undefined ? undefined : "A review of the whole change";
     case "StreamRebased":
       return PUT_ON_TRUNK;
+    case "ClashJoined":
+      return titleRoundOfJoining(body);
+    case "JoinedReviewAsked":
+      return REVIEW_OF_JOINED_PLACES;
     case "EntryGatesAwaited":
       return LAST_GATES;
     case "OwedRoundAwaited":
@@ -130,12 +141,6 @@ const WORD_OF_PASSED_ROUND: Readonly<Record<BodyOf<"GatesPassed">["purpose"], st
   integration: "Every check passed.",
   entry: "The last gates before the trunk passed the whole change.",
 };
-
-function describeWayOfMend({ way }: BodyOf<"MendWent">): string {
-  return way.kind === "short"
-    ? "Tests alone mended what the checks had refused, and every wrong change was noticed then."
-    : `The refusal of the whole change is mended with every check again: ${describeWhyMendWentWhole(way.why)}.`;
-}
 
 function describeWordOfChecks(event: StoredEvent, { standing }: ToldBesideRounds): string | undefined {
   const { body } = event;
@@ -247,6 +252,7 @@ function describeAnswerOfReader(body: Body): string | undefined {
 function describeWhatRoundGained(event: StoredEvent, told: ToldBesideRounds): string | undefined {
   const { body } = event;
   if (body.type === "StepSealed") return describeSeal(event, body.commit, told);
+  if (body.type === "JoiningUndone") return describeUndoneJoining(body);
   return (
     describeEndOfRun(body) ??
     describeWordOfChecks(event, told) ??

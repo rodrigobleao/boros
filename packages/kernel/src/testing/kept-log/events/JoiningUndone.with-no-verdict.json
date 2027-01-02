@@ -1,0 +1,24 @@
+{
+  "meta": {
+    "id": "order-dates-event-07",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-dates",
+    "sequence": 7,
+    "causedBy": "order-dates-command-07",
+    "occurredAt": 1767400420000
+  },
+  "body": {
+    "type": "JoiningUndone",
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "from": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "onto": "dddddddddddddddddddddddddddddddddddddddd",
+    "refusal": {
+      "kind": "no_verdict",
+      "why": "The session ended before its answer."
+    }
+  }
+}

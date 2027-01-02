@@ -1,0 +1,34 @@
+{
+  "meta": {
+    "id": "order-dates-event-12",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-dates",
+    "sequence": 12,
+    "causedBy": "order-dates-command-12",
+    "occurredAt": 1767400720000
+  },
+  "body": {
+    "type": "StepRetryGranted",
+    "step": 0,
+    "attempt": 2,
+    "feedback": {
+      "kind": "conflict",
+      "clashing": {
+        "count": 2,
+        "paths": ["docs/orders.md", "src/orders/list.ts"]
+      },
+      "joiningRefused": {
+        "kind": "gate",
+        "gate": "tests",
+        "detail": "1 test failed: the list shows the date of each order."
+      }
+    },
+    "rescue": false,
+    "clean": false,
+    "newSession": false
+  }
+}

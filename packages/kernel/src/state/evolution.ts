@@ -1,6 +1,8 @@
+import type { JoinedClash } from "../plan/clashing-paths.ts";
 import type { PurposeReachingRemote } from "../plan/plan.ts";
-import type { Route } from "../plan/run.ts";
+import type { GateFailure, RefusalOfJoining, Route } from "../plan/run.ts";
 import type { StreamEvent } from "./events.ts";
+import type { NextAfterJoinedReview, UndoneJoining } from "./events-trunk.ts";
 import { holdOn, rememberLatestHold } from "./held.ts";
 import { type Hold, progressWithoutStatusFields } from "./progress.ts";
 import type {
@@ -156,4 +158,35 @@ export function afterPutOff(
   const otherHolds = rememberLatestHold(aside, refused);
   const hold = holdOn(rememberLatestHold(otherHolds, holdOfRun), moved.route);
   return { asked: moved.route, standsInFor: moved.standsInFor, hold, otherHolds };
+}
+
+type JoinedPlacesToRead = JoinedClash & {
+  readonly next: NextAfterJoinedReview;
+  readonly doubts: readonly GateFailure[];
+  readonly wasRequestCalledInvalidBefore: boolean;
+};
+
+export type MayBeJoined = { readonly joined?: JoinedClash };
+export type MayHaveJoinedPlacesToRead = { readonly joined?: JoinedPlacesToRead };
+export type MayHaveUndoneJoining = { readonly joiningUndone?: UndoneJoining };
+
+export type JoiningJudgedByGates = StateIn<"reverifying"> & { readonly joined: JoinedClash };
+export type JoiningBeingRead = StateIn<"reviewing"> & { readonly joined: JoinedPlacesToRead };
+
+export function isJoiningJudgedByGates(state: StreamState): state is JoiningJudgedByGates {
+  return state.status === "reverifying" && state.joined !== undefined;
+}
+
+export function isJoiningBeingRead(state: StreamState): state is JoiningBeingRead {
+  return state.status === "reviewing" && state.joined !== undefined;
+}
+
+export function numberRoundOfReview(reviewing: StateIn<"reviewing">): number {
+  // why: a change whose tier the policy lets in unread had no round of review, and a review is asked with a number from one up; held by "is read in a round after those that the change had, which counts for none of them"
+  return isJoiningBeingRead(reviewing) ? reviewing.reviewRound + 1 : reviewing.reviewRound;
+}
+
+export function copyWhyJoiningWasRefused(state: StreamState): { joiningRefused?: RefusalOfJoining } {
+  if (state.status !== "integrating" || state.joiningUndone === undefined) return {};
+  return { joiningRefused: state.joiningUndone.refusal };
 }

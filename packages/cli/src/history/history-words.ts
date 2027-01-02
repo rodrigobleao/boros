@@ -1,5 +1,5 @@
 import { countWithNoun, oneLine, type StoredEvent } from "@boros/application";
-import type { Actor, ChangeEvent, Clashing, Feedback, Judges, Place } from "@boros/kernel";
+import type { Actor, ChangeEvent, Clashing, Feedback, Finding, Judges, Place } from "@boros/kernel";
 import { SHORT_COMMIT_CHARS } from "../constants.ts";
 
 /** The words that several kinds of lines of the history are made of. */
@@ -31,7 +31,13 @@ type ReviewPassed = Extract<ChangeEvent, { type: "ReviewPassed" }>;
 export function describeChangeRead(changeRead: ReviewPassed["changeRead"]): string {
   if (changeRead === undefined) return "";
   if (changeRead.kind === "whole") return ", of the whole change";
+  if (changeRead.kind === "joined_places") return ", of the joined places";
   return `, of what changed since the approved commit ${shortCommitShown(changeRead.approved)}`;
+}
+
+export function describeProblemFound(finding: Finding): string {
+  const where = finding.line === undefined ? finding.path : `${finding.path}:${finding.line}`;
+  return `${where} ${oneLine(finding.problem)}`;
 }
 
 export function judgesShown(judges: Judges): string {
@@ -60,7 +66,7 @@ export const WORK_IN_WORDS: Readonly<Record<KindOfWork, string>> = {
   gates: "the round of gates",
 };
 
-function describeClashingFiles(clashing: Clashing | undefined): string {
+export function describeClashingFiles(clashing: Clashing | undefined): string {
   if (clashing === undefined) return "";
   const files = ` in ${countWithNoun(clashing.count, "file")}`;
   const [first] = clashing.paths;

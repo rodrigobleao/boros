@@ -95,6 +95,13 @@ export const EVENTS_WITH_NEW_FIELDS: readonly Holder[] = [
     fields: ["policyHash", "borosCommit"],
   },
   {
+    name: "JoinedReviewAsked",
+    read: "event",
+    line: { type: "JoinedReviewAsked", reviewer: ROUTE, next: "trunk" },
+    inOutcome: false,
+    fields: ["policyHash", "borosCommit"],
+  },
+  {
     name: "DiagnosisStarted",
     read: "event",
     line: {

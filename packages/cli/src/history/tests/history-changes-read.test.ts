@@ -20,6 +20,7 @@ const READINGS = [
     { changeRead: { kind: "since_approval", approved: COMMIT } },
     ", of what changed since the approved commit 0123456789",
   ],
+  ["read the joined places", { changeRead: { kind: "joined_places" } }, ", of the joined places"],
 ] as const;
 
 describe("the line of a review that ended, in the history of a stream", () => {

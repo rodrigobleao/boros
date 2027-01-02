@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CommitsOfJoiningSchema } from "../plan/clashing-paths.ts";
 import { copyPartWhenGiven, PartOfRequestSchema } from "../plan/part.ts";
 import {
   AskSchema,
@@ -14,6 +15,7 @@ import { JudgesSchema, TierSchema } from "../plan/risk.ts";
 import { GateFailureSchema, RouteSchema, SessionRefSchema } from "../plan/run.ts";
 import { type Outside, OutsideSchema } from "../plan/step-paths.ts";
 import { InstantSchema } from "../shared/instant.ts";
+import { numberRoundOfReview, type StateIn } from "../state/evolution.ts";
 import type { StreamState } from "../state/state.ts";
 import type { Wanted } from "./effects.ts";
 import { copySessionWhenLeft } from "./effects-session.ts";
@@ -56,6 +58,7 @@ export const ReviewChangeSchema = z.object({
   /** Not to be carried out before this instant, when the reviewer could not take the work. */
   notBefore: InstantSchema.optional(),
   session: SessionRefSchema.optional(),
+  joined: CommitsOfJoiningSchema.optional(),
 });
 
 type ReviewedStep = z.infer<typeof ReviewedStepSchema>;
@@ -88,26 +91,20 @@ function fitPlanForReview(plan: Plan, outsideOfSteps: readonly (Outside | undefi
   });
 }
 
+function copyCommitsOfJoiningWhenRead({ joined }: StateIn<"reviewing">) {
+  if (joined === undefined) return {};
+  const { head, from, onto } = joined;
+  return { joined: { head, from, onto } };
+}
+
 /** A review that was put off waits for the instant its runtime gave. */
 export function review(after: StreamState): Wanted[] {
   if (after.status !== "reviewing") return [];
-  const {
-    head,
-    tier,
-    reviewer,
-    intent,
-    plan,
-    assumptions,
-    reviewRound,
-    hold,
-    judges,
-    flaked,
-    outsideOfSteps,
-  } = after;
+  const { head, tier, reviewer, intent, plan, assumptions, hold, judges, flaked, outsideOfSteps } = after;
   const wanted: Wanted = {
     kind: "ReviewChange",
     head,
-    round: reviewRound,
+    round: numberRoundOfReview(after),
     tier,
     route: reviewer,
     intent,
@@ -118,6 +115,7 @@ export function review(after: StreamState): Wanted[] {
     ...(flaked ? { flaked } : {}),
     ...(hold ? { notBefore: hold.until } : {}),
     ...copySessionWhenLeft(after),
+    ...copyCommitsOfJoiningWhenRead(after),
   };
   return [wanted];
 }

@@ -7,12 +7,13 @@ import {
   splitIntoVisibleLines,
   withoutTerminalSequences,
 } from "@boros/application";
-import type { Actor, Finding, LadderEvent, RunUsage } from "@boros/kernel";
+import type { Actor, LadderEvent, RunUsage } from "@boros/kernel";
 import { analystSaidShown } from "./history-analyst.ts";
 import { autonomyShown } from "./history-autonomy.ts";
 import { consumptionShown } from "./history-consumption.ts";
 import { forecastShown } from "./history-forecast.ts";
 import { describeRequestCalledInvalid } from "./history-invalid-request.ts";
+import { describeJoinedClash, detailPrintedOfUndoneJoining } from "./history-joined-clash.ts";
 import { describeMendOfRefusal } from "./history-mends.ts";
 import { saidOfOrder } from "./history-orders.ts";
 import { describeWhereTimeOfRunWent } from "./history-past-limit.ts";
@@ -25,10 +26,11 @@ import {
   describeWhatRemoteChecksDid,
 } from "./history-rounds.ts";
 import { byShown, heldShown, nextShown, routeShown } from "./history-routes.ts";
-import { endedRunShown, FIRST_STEP_NUMBER_OFFSET, stepShown } from "./history-steps.ts";
+import { endedRunShown, FIRST_STEP_NUMBER_OFFSET, stepNamed, stepShown } from "./history-steps.ts";
 import {
   describeChangeRead,
   describeFailureBeforeRetry,
+  describeProblemFound,
   describeStreamsEnteredWith,
   earlierRunShown,
   FAILURE_IN_WORDS,
@@ -58,6 +60,8 @@ function outputOf(event: StoredEvent["body"]): string[] {
     case "GatesCouldNotRun":
     case "SetupCouldNotRun":
       return visibleLinesPrinted(event.detail);
+    case "JoiningUndone":
+      return visibleLinesPrinted(detailPrintedOfUndoneJoining(event));
     case "StreamOpened":
       return (event.evidence ?? []).map(
         (fact) => `${OUTPUT_INDENT}rests on: ${withoutTerminalSequences(oneLine(fact))}`,
@@ -71,11 +75,6 @@ function outputOf(event: StoredEvent["body"]): string[] {
     default:
       return [];
   }
-}
-
-function findingShown(finding: Finding): string {
-  const where = finding.line === undefined ? finding.path : `${finding.path}:${finding.line}`;
-  return `${where} ${oneLine(finding.problem)}`;
 }
 
 function until(instant: number): string {
@@ -92,11 +91,6 @@ function handedTo(event: Granted): string {
       ? ""
       : `, handed to contender ${event.contender + FIRST_STEP_NUMBER_OFFSET}`;
   return `${rescue}${contender}${event.clean ? ", from the last commit that passed" : ""}`;
-}
-
-/** The step an event is about, as a person counts it. */
-function stepNamed(step: number): string {
-  return `step ${step + FIRST_STEP_NUMBER_OFFSET}`;
 }
 
 /** What an event of a diagnosis or of a new plan of what is left says. */
@@ -220,13 +214,17 @@ function said(event: StoredEvent["body"], actor: Actor, before?: StoredEvent["bo
     case "ReviewPassed":
       return `review passed, round ${event.round}${describeChangeRead(event.changeRead)}`;
     case "ReviewRejected":
-      return `review rejected, round ${event.round}${describeChangeRead(event.changeRead)}: ${event.findings.map(findingShown).join("; ")}`;
+      return `review rejected, round ${event.round}${describeChangeRead(event.changeRead)}: ${event.findings.map(describeProblemFound).join("; ")}`;
     case "ReviewFailed":
       return `review failed, round ${event.round}${describeChangeRead(event.changeRead)}: ${oneLine(event.why)}`;
     case "ReviewPostponed":
       return `review postponed, round ${event.round}, ${heldShown(event)} until ${until(event.until)}${nextShown(event.movesTo)}: ${oneLine(event.why)}`;
     case "StreamRebased":
       return `stream rebased to ${shortCommitShown(event.head)}`;
+    case "ClashJoined":
+    case "JoinedReviewAsked":
+    case "JoiningUndone":
+      return describeJoinedClash(event);
     case "StreamMerged":
       return `stream merged at ${shortCommitShown(event.commit)}${describeStreamsEnteredWith(event)}`;
     case "StreamStopping":

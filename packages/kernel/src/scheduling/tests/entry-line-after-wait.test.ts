@@ -17,10 +17,11 @@ import {
   sealed,
   start,
 } from "../../testing/telling.ts";
-import { commitNumber } from "../../testing/walk.ts";
+import { commitNumber, instantAt } from "../../testing/walk.ts";
 import { linesOfStreamsReadyToEnter } from "../entry-line.ts";
 
 const SHOP = originNamed("acme", "shop");
+const NOW = instantAt(100);
 const NONE: ReadonlySet<StreamId> = new Set();
 const plan = { type: "PlanStream", intent: "a request", plan: ONE_STEP };
 const upToTheLine = [plan, start, ran, passed, sealed, changed(NAMED_CHANGES.text)];
@@ -32,7 +33,7 @@ const rebasedSince = (stream: StreamKeptWithLog) =>
 const idsOf = (...streams: StreamKeptWithLog[]) => new Set(streams.map(({ id }) => id));
 
 function orderOf(streams: readonly StreamKeptWithLog[], underWay = NONE, back?: ReadonlySet<StreamId>) {
-  const lines = linesOfStreamsReadyToEnter(streams, underWay, back);
+  const lines = linesOfStreamsReadyToEnter(streams, NOW, underWay, back);
   return lines.flatMap(({ first, behind }) => [first, ...behind]);
 }
 

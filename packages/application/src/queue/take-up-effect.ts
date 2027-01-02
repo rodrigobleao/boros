@@ -15,7 +15,7 @@ export type EffectTakenUp = {
 };
 
 export function takeUpEffectIfStillWanted(
-  app: Pick<Application, "closing" | "store">,
+  app: Pick<Application, "clock" | "closing" | "store">,
   pending: PendingEffect,
 ): Promise<EffectTakenUp | undefined> {
   return app.store.transaction(async (tx) => {
@@ -25,11 +25,16 @@ export function takeUpEffectIfStillWanted(
     // why: a pause may be given after the pass read this effect and before this moment; held by "is not carried out when the pause came after the pass read it, and is once the pause is over"
     if (await isEffectHeldByPause(tx, pending)) return undefined;
     if (!(await isStillPending(tx, pending))) return undefined;
-    const turn = await takeTurnInEntryBatch(tx, pending);
+    const turn = await takeTurnInEntryBatch(tx, pending, app.clock);
     if (turn === undefined) return undefined;
     // why: until all of a batch begin to enter at once, a cancel of any of them still undoes it; held by "is undone by a cancel of any of them that comes right before they begin to enter: %s"
     if (turn.kind !== "enters_with_others") await recordThatIntegrationBegan(tx, pending);
     const pausesKnown = await readIdsOfPauses(tx, pending.origin);
-    return { pending, pausesKnown, isTakenBackFirst: await isToBeTakenBackFirst(tx, pending), turn };
+    return {
+      pending,
+      pausesKnown,
+      isTakenBackFirst: await isToBeTakenBackFirst(tx, pending, app.clock),
+      turn,
+    };
   });
 }

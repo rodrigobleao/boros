@@ -4,7 +4,7 @@ import { evolve } from "../evolve/evolve.ts";
 import { assess, type Change, isAtLeast } from "../plan/risk.ts";
 import { type Policy, PolicySchema } from "../policy/policy.ts";
 import { type StreamEvent, StreamEventSchema } from "../state/events.ts";
-import { isOwedRoundAwaited } from "../state/evolution.ts";
+import { isJoiningBeingRead, isOwedRoundAwaited } from "../state/evolution.ts";
 import type { LetIn } from "../state/progress.ts";
 import { ABSENT, type StreamState } from "../state/state.ts";
 import { letInPolicy, plan, policy, TEST_POLICY } from "../testing/arbitraries.ts";
@@ -68,6 +68,7 @@ function sealsBeforeTheLastStep(state: StreamState): boolean {
 /** The commit that a stream holds as let in after this event, applied to this state. */
 function heldAfter(held: string | undefined, event: StreamEvent, state: StreamState): string | undefined {
   if (event.type === "StreamAuthorized") return event.tier === undefined ? undefined : event.head;
+  if (isJoiningBeingRead(state) && event.type === "ReviewRejected") return held;
   if (event.type === "StepSealed" && sealsBeforeTheLastStep(state)) return undefined;
   if (event.type === "GatesFailed" && (event.purpose === "entry" || isOwedRoundAwaited(state)))
     return undefined;

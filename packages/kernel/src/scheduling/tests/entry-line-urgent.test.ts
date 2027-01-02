@@ -19,11 +19,12 @@ import {
   sealed,
   start,
 } from "../../testing/telling.ts";
-import { commitNumber } from "../../testing/walk.ts";
+import { commitNumber, instantAt } from "../../testing/walk.ts";
 import { linesOfStreamsReadyToEnter } from "../entry-line.ts";
 
 const SHOP = originNamed("acme", "shop");
 const SITE = originNamed("acme", "site");
+const NOW = instantAt(100);
 const NONE: ReadonlySet<StreamId> = new Set();
 const plan = { type: "PlanStream", intent: "a request", plan: ONE_STEP };
 const upToTheLine = [plan, start, ran, passed, sealed, changed(NAMED_CHANGES.text)];
@@ -39,7 +40,7 @@ function orderOf(
   urgent: ReadonlySet<StreamId>,
   { underWay = NONE, back = NONE } = {},
 ): StreamId[] {
-  const lines = linesOfStreamsReadyToEnter(streams, underWay, back, urgent);
+  const lines = linesOfStreamsReadyToEnter(streams, NOW, underWay, back, urgent);
   return lines.flatMap(({ first, behind }) => [first, ...behind]);
 }
 
@@ -81,7 +82,7 @@ describe("an urgent stream in the line to the trunk", () => {
 
   it("changes the line of its own project alone", () => {
     const ofSite = [readyAt("site-early", 10, SITE), readyAt("site-late", 20, SITE)];
-    const lines = linesOfStreamsReadyToEnter([early, late, ...ofSite], NONE, NONE, idsOf(late));
+    const lines = linesOfStreamsReadyToEnter([early, late, ...ofSite], NOW, NONE, NONE, idsOf(late));
     expect(lines).toEqual([
       { ...SHOP, first: "late", behind: ["early"] },
       { ...SITE, first: "site-early", behind: ["site-late"] },

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ChangeReadSchema } from "../plan/change-read.ts";
-import { ClashingSchema } from "../plan/clashing-paths.ts";
+import { ClashingSchema, JoinedClashSchema } from "../plan/clashing-paths.ts";
 import { PartOfRequestSchema } from "../plan/part.ts";
 import { partNamedFields } from "../plan/part-of-boros.ts";
 import { PlaceSchema } from "../plan/place.ts";
@@ -97,6 +97,7 @@ const IntegrationOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("merged"), commit: CommitIdSchema, ...EnteredTogetherSchema.shape }),
   z.object({ kind: z.literal("rebased"), head: CommitIdSchema, onto: CommitIdSchema.optional() }),
   z.object({ kind: z.literal("conflict"), clashing: ClashingSchema.optional() }),
+  z.object({ kind: z.literal("joined"), ...JoinedClashSchema.shape }),
   z.object({ kind: z.literal("gates_next") }),
   z.object({ kind: z.literal("round_owed") }),
 ]);

@@ -16,10 +16,17 @@ import {
 } from "../state/decision.ts";
 import type { StreamEvent } from "../state/events.ts";
 import { copyHowStreamEntered } from "../state/events-trunk.ts";
-import { isOwedRoundAwaited } from "../state/evolution.ts";
+import {
+  copyWhyJoiningWasRefused,
+  isJoiningBeingRead,
+  isJoiningJudgedByGates,
+  isOwedRoundAwaited,
+  numberRoundOfReview,
+} from "../state/evolution.ts";
 import { putOffOrParkInvalidRequest } from "../state/invalid-request.ts";
 import type { Assessed, LetIn } from "../state/progress.ts";
 import type { StreamState } from "../state/state.ts";
+import { askReviewOfJoinedPlaces, goOnAfterJoinedPlacesPassed, undoJoining } from "./decide-joined-clash.ts";
 import { sayHowMendOfRefusalGoes } from "./decide-mend.ts";
 import {
   askedAgain,
@@ -170,8 +177,9 @@ export function onChangeReport(
  * many times as a step is attempted. After that the stream is parked: a change that could not be
  * reviewed does not enter the trunk as if it had been.
  */
-function afterNoVerdict(state: StateIn<"reviewing">, policy: Policy): StreamEvent[] {
+function afterNoVerdict(state: StateIn<"reviewing">, policy: Policy, why: string): StreamEvent[] {
   if (state.failures + 1 < policy.maxAttemptsPerStep) return [];
+  if (isJoiningBeingRead(state)) return [undoJoining(state, { kind: "no_verdict", why })];
   const detail = `The review ended ${state.failures + 1} times without a verdict.`;
   return [{ type: "StreamParked", reason: "review_failed", detail }];
 }
@@ -187,23 +195,31 @@ export function onReviewReport(
 ): Decision {
   if (state.status !== "reviewing") return reject(state, "stale_report");
   const { usage, outcome } = command;
-  const round = state.reviewRound;
+  const round = numberRoundOfReview(state);
   const ended = { ...copyChangeReadWhenNamed(command), usage };
   switch (outcome.kind) {
-    case "approved":
-      return accept([{ type: "ReviewPassed", round, ...ended }, ...afterApproval(state, policy)]);
+    case "approved": {
+      const goesOn = isJoiningBeingRead(state)
+        ? goOnAfterJoinedPlacesPassed(state)
+        : afterApproval(state, policy);
+      return accept([{ type: "ReviewPassed", round, ...ended }, ...goesOn]);
+    }
     case "rejected": {
       const { findings } = outcome;
+      const rejected: StreamEvent = { type: "ReviewRejected", round, findings, ...ended };
+      if (isJoiningBeingRead(state)) {
+        return accept([rejected, undoJoining(state, { kind: "review", findings })]);
+      }
       const partOfBoros = partNamedByReportOrBefore(findings, state.partOfBoros);
       return accept([
-        { type: "ReviewRejected", round, findings, ...ended },
+        rejected,
         ...takeNextRung({ ...state, partOfBoros }, policy, { kind: "review_rejected", findings }),
       ]);
     }
     case "failed":
       return accept([
         { type: "ReviewFailed", round, why: outcome.why, ...ended },
-        ...afterNoVerdict(state, policy),
+        ...afterNoVerdict(state, policy, outcome.why),
       ]);
     case "postponed": {
       const held = holdOfPostponedRoute(state.reviewer, outcome);
@@ -227,7 +243,10 @@ export function onGatesOfCommittedChange(
   policy: Held,
 ): Decision {
   const { purpose, refusedAs } = ROUND_OF_COMMITTED_CHANGE[state.status];
-  if (outcome.kind === "passed") return accept([gatesPassedAsReported(purpose, outcome)]);
+  if (outcome.kind === "passed") {
+    const reviewAsked = isJoiningJudgedByGates(state) ? [askReviewOfJoinedPlaces("trunk", policy)] : [];
+    return accept([gatesPassedAsReported(purpose, outcome), ...reviewAsked]);
+  }
   if (outcome.kind === "could_not_run") return accept(parkWhenGateCouldNotRun(purpose, outcome));
   const { gate, detail, writtenBySteps } = outcome;
   const refused = { gate, detail, ...(writtenBySteps === undefined ? {} : { writtenBySteps }) };
@@ -238,10 +257,12 @@ export function onGatesOfCommittedChange(
     ...copyTrunkUnderWhenNamed(outcome),
     ...copyUnnoticedChangesWhenTold(outcome),
   };
-  const parkedOutside = parkWhenOutsideCauseStands(state, outcome);
+  const isJoined = isJoiningJudgedByGates(state);
+  const parkedOutside = isJoined ? [] : parkWhenOutsideCauseStands(state, outcome);
   if (parkedOutside.length > 0) return accept([failed, ...parkedOutside]);
   const again = askedAgain(state, purpose, outcome, policy);
   if (again.length > 0) return accept(again);
+  if (isJoined) return accept([undoJoining(state, { kind: "gate", gate, detail })]);
   return accept([
     failed,
     ...sayHowMendOfRefusalGoes(state, outcome, policy),
@@ -250,7 +271,7 @@ export function onGatesOfCommittedChange(
 }
 
 function isAnswerOfMovedTrunk({ outcome }: CommandOf<"ReportIntegration">): boolean {
-  return outcome.kind === "rebased" || outcome.kind === "conflict";
+  return outcome.kind === "rebased" || outcome.kind === "conflict" || outcome.kind === "joined";
 }
 
 export function onIntegrationReport(
@@ -270,9 +291,15 @@ export function onIntegrationReport(
       return accept([{ type: "StreamRebased", head, ...(onto === undefined ? {} : { onto }) }]);
     }
     case "conflict": {
+      if (isJoiningJudgedByGates(round)) return accept([undoJoining(round, { kind: "clashed_again" })]);
       const { clashing } = command.outcome;
-      const feedback = { kind: "conflict", ...(clashing === undefined ? {} : { clashing }) } as const;
-      return accept(takeNextRung(round, policy, feedback));
+      const clashed = { kind: "conflict", ...(clashing === undefined ? {} : { clashing }) } as const;
+      return accept(takeNextRung(round, policy, { ...clashed, ...copyWhyJoiningWasRefused(round) }));
+    }
+    case "joined": {
+      if (isJoiningJudgedByGates(round)) return accept([undoJoining(round, { kind: "clashed_again" })]);
+      const { kind: _kind, ...joined } = command.outcome;
+      return accept([{ type: "ClashJoined", ...joined }]);
     }
     case "gates_next":
       return accept([{ type: "EntryGatesAwaited" }]);

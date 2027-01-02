@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "id": "order-dates-event-09",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-dates",
+    "sequence": 9,
+    "causedBy": "order-dates-command-09",
+    "occurredAt": 1767400540000
+  },
+  "body": {
+    "type": "ReviewPassed",
+    "round": 2,
+    "changeRead": {
+      "kind": "joined_places"
+    },
+    "usage": {
+      "inputTokens": 900,
+      "cacheWriteTokens": 200,
+      "cacheReadTokens": 3100,
+      "outputTokens": 240,
+      "costMicroUsd": 17000,
+      "durationMs": 41000,
+      "turns": 4
+    }
+  }
+}

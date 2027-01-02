@@ -23,7 +23,7 @@ import { listUnheldGates } from "../gates/gate-request.ts";
 import { remotelyChecked } from "../gates/remote-checks.ts";
 import type { WaitForTrunk } from "../gates/wait-for-trunk.ts";
 import { type ReaderOfLineOfProject, readLineOfProject } from "../merge/take-back-from-other.ts";
-import type { Application, PendingEffect, WorkTransaction } from "../ports.ts";
+import type { Application, Clock, PendingEffect, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { recordChecksSentOnce } from "../sending/record-checks-sent.ts";
 import type { WaitForTurn } from "../sending/wait-for-turn.ts";
@@ -39,21 +39,22 @@ export const TURN_ENDED: WaitForTrunk = { type: "WaitForTrunk", next: { kind: "t
 export async function keepBatchAsLineHasIt(
   tx: KeeperOfLineOfProject,
   { origin }: Pick<PendingEffect, "origin">,
+  clock: Clock,
   happened?: HappenedToEntryBatch,
 ): Promise<void> {
-  const line = await readLineOfProject(tx, origin);
+  const line = await readLineOfProject(tx, origin, clock);
   if (line === undefined) return;
   const known = happened === undefined ? line.known : keepEntryBatchAfter(line.known, happened);
   await tx.keepKnownOfEntryBatch(origin, known);
 }
 
 async function endTurnWithWhatHappened(
-  { store }: Pick<Application, "store">,
+  { clock, store }: Pick<Application, "clock" | "store">,
   { pending }: LastOfBatch,
   happened: HappenedToEntryBatch,
 ): Promise<EndOfEffect> {
   await store.transaction(async (tx) => {
-    await keepBatchAsLineHasIt(tx, pending, happened);
+    await keepBatchAsLineHasIt(tx, pending, clock, happened);
     await tx.postponeEffect(pending.id);
   });
   return TURN_ENDED;
@@ -69,15 +70,15 @@ async function hasTrunkMovedFromUnder(
 }
 
 async function isStillJudgedAsLast(
-  { store }: Pick<Application, "store">,
+  { clock, store }: Pick<Application, "clock" | "store">,
   { pending: { origin }, head }: LastOfBatch,
 ): Promise<boolean> {
-  const line = await store.transaction((tx) => readLineOfProject(tx, origin));
+  const line = await store.transaction((tx) => readLineOfProject(tx, origin, clock));
   return JSON.stringify(line?.does) === JSON.stringify({ kind: "judged_as_last", head });
 }
 
 async function settleOutcomeForAll(
-  app: Pick<Application, "store">,
+  app: Pick<Application, "clock" | "store">,
   last: LastOfBatch,
   judged: GateOutcome,
 ): Promise<EndOfEffect> {

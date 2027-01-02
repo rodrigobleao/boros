@@ -29,6 +29,9 @@ const TROUBLE_OF_A_MISSING_MODEL_TOLD_AFTER_EVERY_RUN = [
   nameWords("OutsideTriesSchema", "packages/kernel/src/policy/outside-tries.ts"),
   nameWords("PointsOfWorkSchema", "packages/kernel/src/policy/issue-order-weights.ts"),
 ];
+const REASON_OF_A_REVIEW_THAT_ONLY_THE_STATE_OF_A_STREAM_HOLDS = [
+  nameWords("WHY_JOINED_PLACES_ARE_READ", "packages/kernel/src/evolve/evolve-joined-clash.ts"),
+];
 const REFUSAL_OF_THE_PLAN_THAT_CAME_BACK = [
   nameWords("NO_PLAN", inApplication("planning/carry-out-planning")),
   nameWords("planOf", inApplication("planning/carry-out-planning")),
@@ -169,7 +172,11 @@ describe("the files that write each brief", () => {
       const leftOut = words.filter(({ path }) => !files.includes(path));
       expect(files).toContain(askedBy);
       expect([...new Set(leftOut.map(({ name, path }) => nameWords(name, path)))].sort()).toEqual(
-        [...TROUBLE_OF_A_MISSING_MODEL_TOLD_AFTER_EVERY_RUN, ...reachedAndToldToNoAgent].sort(),
+        [
+          ...TROUBLE_OF_A_MISSING_MODEL_TOLD_AFTER_EVERY_RUN,
+          ...REASON_OF_A_REVIEW_THAT_ONLY_THE_STATE_OF_A_STREAM_HOLDS,
+          ...reachedAndToldToNoAgent,
+        ].sort(),
       );
     },
   );

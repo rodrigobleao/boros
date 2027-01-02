@@ -17,7 +17,7 @@ import {
 } from "../merge/entry-line.ts";
 import { type ReaderOfLineOfProject, readLineOfProject } from "../merge/take-back-from-other.ts";
 import type { PlaceForStream } from "../merge/way-onto-trunk.ts";
-import type { Application, PendingEffect, WorkTransaction } from "../ports.ts";
+import type { Application, Clock, PendingEffect, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { enterTrunkWithOthers } from "./enter-with-others.ts";
 import {
@@ -139,6 +139,7 @@ async function takeTurnInLine(
 export async function takeTurnInEntryBatch(
   tx: KeeperOfLineOfProject,
   pending: PendingEffect,
+  clock: Clock,
 ): Promise<TurnInEntryBatch | undefined> {
   const { stream, origin } = pending;
   if (!isPartOfIntegration(pending)) {
@@ -146,7 +147,7 @@ export async function takeTurnInEntryBatch(
     return GOES_ON_ALONE;
   }
   if ((await tx.knownOfEntryBatchIn(origin)) === undefined) return GOES_ON_ALONE;
-  const line = await readLineOfProject(tx, origin);
+  const line = await readLineOfProject(tx, origin, clock);
   const isInLine = line?.inTurn.includes(stream);
   return line !== undefined && isInLine ? takeTurnInLine(tx, pending, line) : GOES_ON_ALONE;
 }
@@ -155,42 +156,43 @@ async function findLineWithSamePlace(
   tx: ReaderOfLineOfProject,
   { stream, origin }: PendingEffect,
   place: PlaceForStream,
+  clock: Clock,
 ): Promise<EntryLineByBatch | undefined> {
-  const line = await readLineOfProject(tx, origin);
+  const line = await readLineOfProject(tx, origin, clock);
   if (line?.goingOn.first !== stream) return undefined;
   return JSON.stringify(findPlaceToPut(line.does)) === JSON.stringify(place) ? line : undefined;
 }
 
 async function answerUnlessPlaceChanged(
-  { store }: Pick<Application, "store">,
+  { clock, store }: Pick<Application, "clock" | "store">,
   pending: PendingEffect,
   place: PlaceForStream,
   answer: EndOfEffect,
 ): Promise<EndOfEffect> {
-  const line = await store.transaction((tx) => findLineWithSamePlace(tx, pending, place));
+  const line = await store.transaction((tx) => findLineWithSamePlace(tx, pending, place, clock));
   return line === undefined ? TURN_ENDED : answer;
 }
 
 async function keepThatStreamStands(
-  { store }: Pick<Application, "store">,
+  { clock, store }: Pick<Application, "clock" | "store">,
   pending: PendingEffect,
   { place, head }: StreamToPut,
 ): Promise<void> {
   const { stream, origin } = pending;
   await store.transaction(async (tx) => {
-    const line = await findLineWithSamePlace(tx, pending, place);
+    const line = await findLineWithSamePlace(tx, pending, place, clock);
     if (line === undefined) return;
     const stands =
       place.kind === "commit"
         ? ({ kind: "put_on_last", stream, head, on: place.commit } as const)
         : ({ kind: "put_on_trunk", stream, head } as const);
     await tx.keepKnownOfEntryBatch(origin, keepEntryBatchAfter(line.known, stands));
-    await keepBatchAsLineHasIt(tx, pending);
+    await keepBatchAsLineHasIt(tx, pending, clock);
   });
 }
 
 async function putStreamInPlace(
-  app: Pick<Application, "store" | "workspaces">,
+  app: Pick<Application, "clock" | "store" | "workspaces">,
   project: ProjectConfig,
   { pending, turn }: { readonly pending: PendingEffect; readonly turn: StreamToPut },
   goOnAsToday: () => Promise<EndOfEffect>,
@@ -244,6 +246,7 @@ async function undoEntryThatFirstLeaves(
 export async function keepBatchAfterReport(
   tx: KeeperOfLineOfProject & Pick<WorkTransaction, "postponeEffect">,
   pending: PendingEffect,
+  clock: Clock,
 ): Promise<void> {
   const { stream, origin } = pending;
   const known = isPartOfIntegration(pending) ? await tx.knownOfEntryBatchIn(origin) : undefined;
@@ -261,5 +264,5 @@ export async function keepBatchAfterReport(
   } else if (standing !== undefined && standing.head !== head) {
     await tx.keepKnownOfEntryBatch(origin, keepEntryBatchAfter(known, { kind: "trunk_moved_from_outside" }));
   }
-  await keepBatchAsLineHasIt(tx, pending);
+  await keepBatchAsLineHasIt(tx, pending, clock);
 }

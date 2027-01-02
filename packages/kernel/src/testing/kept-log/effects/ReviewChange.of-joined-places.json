@@ -1,0 +1,18 @@
+{
+  "kind": "ReviewChange",
+  "ask": 9,
+  "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "round": 2,
+  "tier": "T1",
+  "route": {
+    "runtime": "claude",
+    "model": "model-b"
+  },
+  "intent": "Show the date of each order.",
+  "steps": ["Show the date"],
+  "joined": {
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "from": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "onto": "dddddddddddddddddddddddddddddddddddddddd"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "id": "order-dates-event-11",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-dates",
+    "sequence": 11,
+    "causedBy": "order-dates-command-11",
+    "occurredAt": 1767400660000
+  },
+  "body": {
+    "type": "ReviewFailed",
+    "round": 2,
+    "why": "The session ended before its answer.",
+    "changeRead": {
+      "kind": "joined_places"
+    },
+    "usage": {
+      "inputTokens": 900,
+      "cacheWriteTokens": 200,
+      "cacheReadTokens": 3100,
+      "outputTokens": 240,
+      "costMicroUsd": 17000,
+      "durationMs": 41000,
+      "turns": 4
+    }
+  }
+}

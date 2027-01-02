@@ -1,6 +1,7 @@
 import type { StreamId } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { WorkStore, WorkTransaction } from "../../ports.ts";
+import { handClock } from "../../testing/clocks.ts";
 import { testApplication } from "../../testing/fakes.ts";
 import { MemoryStore } from "../../testing/memory-store.ts";
 import { ON_SHOP } from "../../testing/orders-to-hold-back.ts";
@@ -56,7 +57,7 @@ describe("the reading of the work that carries nothing out", () => {
       },
     }));
 
-    await readWorkAsPassWould({ store, troubles: new RecordedTroubles() });
+    await readWorkAsPassWould({ clock: handClock(), store, troubles: new RecordedTroubles() });
 
     expect(read).toContain(stream);
     expect(await readPending()).toHaveLength(1);
@@ -68,7 +69,7 @@ describe("the reading of the work that carries nothing out", () => {
     await spoil(memory, stream);
     const troubles = new RecordedTroubles();
 
-    await readWorkAsPassWould({ store: memory, troubles });
+    await readWorkAsPassWould({ clock: handClock(), store: memory, troubles });
 
     expect(troubles.told).toEqual([
       { about: `the log of the stream ${stream}`, wrong: [expect.stringContaining(WHY_TOO_LONG)] },
@@ -80,7 +81,9 @@ describe("the reading of the work that carries nothing out", () => {
     await pauseOn(app, ON_SHOP);
     const troubles = new RecordedTroubles();
 
-    await expect(readWorkAsPassWould({ store: memory, troubles })).resolves.toBeUndefined();
+    await expect(
+      readWorkAsPassWould({ clock: handClock(), store: memory, troubles }),
+    ).resolves.toBeUndefined();
 
     expect(troubles.told.flatMap(({ wrong }) => wrong)).toEqual([]);
   });
@@ -92,6 +95,8 @@ describe("the reading of the work that carries nothing out", () => {
     const { memory } = await leaveEffectThatWaits();
     const store = storeOver(memory, () => refused);
 
-    await expect(readWorkAsPassWould({ store, troubles: new RecordedTroubles() })).rejects.toThrow(BROKEN);
+    await expect(
+      readWorkAsPassWould({ clock: handClock(), store, troubles: new RecordedTroubles() }),
+    ).rejects.toThrow(BROKEN);
   });
 });

@@ -1,0 +1,40 @@
+{
+  "meta": {
+    "id": "order-dates-event-13",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-dates",
+    "sequence": 13,
+    "causedBy": "order-dates-command-13",
+    "occurredAt": 1767400780000
+  },
+  "body": {
+    "type": "StepRetryGranted",
+    "step": 0,
+    "attempt": 2,
+    "feedback": {
+      "kind": "conflict",
+      "clashing": {
+        "count": 2,
+        "paths": ["docs/orders.md", "src/orders/list.ts"]
+      },
+      "joiningRefused": {
+        "kind": "review",
+        "findings": [
+          {
+            "path": "src/orders/list.ts",
+            "line": 14,
+            "problem": "The order date is read before the line that the trunk added sets it.",
+            "evidence": "The list shows no date for the first order."
+          }
+        ]
+      }
+    },
+    "rescue": false,
+    "clean": false,
+    "newSession": false
+  }
+}

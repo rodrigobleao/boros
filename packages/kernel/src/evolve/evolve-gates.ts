@@ -8,6 +8,7 @@ import {
   from,
   inconsistent,
   isIn,
+  isJoiningJudgedByGates,
   isOwedRoundAwaited,
   isUnheldRoundAwaited,
   isUnheldRoundBesideChecks,
@@ -79,7 +80,10 @@ function afterOwedRoundAwaited(state: StreamState, event: EventOf<"OwedRoundAwai
   }));
 }
 
-export function afterStreamRebased(state: StreamState, event: EventOf<"StreamRebased">): StreamState {
+export function afterStreamRebased(
+  state: StreamState,
+  event: EventOf<"StreamRebased" | "ClashJoined">,
+): StreamState {
   const isJudgedOnTop = isIn(state, "reverifying") || isIn(state, "proving") || isOwedRoundAwaited(state);
   if (!isIn(state, "integrating") && !isJudgedOnTop) return inconsistent(state, event);
   return {
@@ -88,6 +92,7 @@ export function afterStreamRebased(state: StreamState, event: EventOf<"StreamReb
     head: event.head,
     awaits: "gates",
     doubts: [],
+    ...(isJoiningJudgedByGates(state) ? { joined: state.joined } : {}),
   };
 }
 
@@ -193,6 +198,7 @@ function afterGatesPassed(state: StreamState, event: EventOf<"GatesPassed">): St
       });
     case "integration":
       return from(state, "reverifying", event, (reverifying) => {
+        if (isJoiningJudgedByGates(reverifying)) return reverifying;
         const passed = {
           ...reverifying,
           refusedRound: undefined,

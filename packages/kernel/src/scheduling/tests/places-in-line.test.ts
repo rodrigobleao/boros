@@ -47,7 +47,7 @@ const neverStarted = { id: StreamIdSchema.parse("never-started"), state: planned
 const atWork = { id: StreamIdSchema.parse("at-work"), state: told(TEST_POLICY, planned(), start).after };
 
 const behindFirstOf = (streams: readonly ReturnType<typeof readyStream>[]) =>
-  new Set(linesOfStreamsReadyToEnter(streams, NOTHING_UNDER_WAY).flatMap(({ behind }) => behind));
+  new Set(linesOfStreamsReadyToEnter(streams, NOW, NOTHING_UNDER_WAY).flatMap(({ behind }) => behind));
 
 describe("the streams that wait in the line behind the first", () => {
   it.each([1, 2, 5])(

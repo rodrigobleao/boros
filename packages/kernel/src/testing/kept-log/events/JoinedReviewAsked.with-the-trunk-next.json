@@ -1,0 +1,22 @@
+{
+  "meta": {
+    "id": "order-dates-event-02",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-dates",
+    "sequence": 2,
+    "causedBy": "order-dates-command-02",
+    "occurredAt": 1767400120000
+  },
+  "body": {
+    "type": "JoinedReviewAsked",
+    "reviewer": {
+      "runtime": "claude",
+      "model": "model-b"
+    },
+    "next": "trunk"
+  }
+}

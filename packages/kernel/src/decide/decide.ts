@@ -198,7 +198,7 @@ export function decide(state: StreamState, command: StreamCommand, policy: Held)
         ? onGatesOfCommittedChange(round, command, policy)
         : onStepGates(state, command, policy);
     case "ReportLocalGatesPassed":
-      return onLocalGatesPassed(state, command);
+      return onLocalGatesPassed(state, command, policy);
     case "ReportSeal":
       return onSealReport(state, command);
     case "ReportChange":

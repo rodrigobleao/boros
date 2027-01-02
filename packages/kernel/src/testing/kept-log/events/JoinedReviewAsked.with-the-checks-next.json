@@ -1,0 +1,24 @@
+{
+  "meta": {
+    "id": "order-dates-event-03",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-dates",
+    "sequence": 3,
+    "causedBy": "order-dates-command-03",
+    "occurredAt": 1767400180000
+  },
+  "body": {
+    "type": "JoinedReviewAsked",
+    "reviewer": {
+      "runtime": "claude",
+      "model": "model-b"
+    },
+    "next": "checks",
+    "policyHash": "5555555555555555",
+    "borosCommit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  }
+}

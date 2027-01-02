@@ -19,7 +19,7 @@ const SUBJECT_OF_TRIAL = subjectThatMayWorkAgain("the trial of this version");
 const SUBJECT_OF_HELD_WORK = subjectThatMayWorkAgain("the work that a version on trial reads");
 
 export type VersionOnHold = {
-  readonly app: Pick<Application, "store" | "troubles">;
+  readonly app: Pick<Application, "clock" | "store" | "troubles">;
   readonly closing: Closing;
   readonly running: CommitId;
   readonly dataDir: string;

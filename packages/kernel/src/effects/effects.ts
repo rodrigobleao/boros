@@ -24,7 +24,6 @@ import { pathPatternsExpectedOfSeal, SealedPathPatternsSchema } from "../plan/st
 import type { StreamEvent } from "../state/events.ts";
 import { findTrunkCommitAfterEntry } from "../state/events-trunk.ts";
 import type { StateIn } from "../state/evolution.ts";
-import { isRoundOwed } from "../state/progress.ts";
 import { hasReadingGivenPlace, isOver, type StreamState } from "../state/state.ts";
 import { FIRST_READING, ReadingSchema } from "../state/trunk.ts";
 import { AnalyzeLadderEndSchema, AnalyzeSpendingSchema, analysisOf } from "./effects-analyst.ts";
@@ -35,6 +34,7 @@ import {
   roundAskedAgain,
   unheldRoundBesideChecks,
 } from "./effects-gates.ts";
+import { askTrunkToTakeStream, IntegrateSchema } from "./effects-integration.ts";
 import {
   DiagnoseStepSchema,
   diagnosisOf,
@@ -109,12 +109,7 @@ export const EffectSchema = z.discriminatedUnion("kind", [
   /** Asks what the stream changed, compared with the trunk. */
   z.object({ kind: z.literal("AssessChange"), ...asked, head: CommitIdSchema }),
   ReviewChangeSchema,
-  z.object({
-    kind: z.literal("Integrate"),
-    ...asked,
-    head: CommitIdSchema,
-    roundOwed: z.literal(true).optional(),
-  }),
+  IntegrateSchema,
   z.object({ kind: z.literal("Announce"), ending: z.enum(["merged", "parked"]) }),
   z.object({ kind: z.literal("ReadTrunk"), commit: CommitIdSchema, reading: ReadingSchema }),
 ]);
@@ -168,8 +163,8 @@ function runOf(after: StreamState): Wanted[] {
 }
 
 function afterGates(after: StreamState, purpose: GatePurpose): Wanted[] {
-  if (purpose === "integration" || purpose === "entry") return integrate(after);
-  if (purpose === "change") return [...assessmentOf(after), ...integrate(after)];
+  if (purpose === "integration" || purpose === "entry") return askTrunkToTakeStream(after);
+  if (purpose === "change") return [...assessmentOf(after), ...askTrunkToTakeStream(after)];
   if (after.status !== "sealing") return [];
   const step = after.plan[after.step];
   if (!step) return [];
@@ -183,11 +178,6 @@ function afterGates(after: StreamState, purpose: GatePurpose): Wanted[] {
       ...(expectedPaths === undefined ? {} : { expectedPaths }),
     },
   ];
-}
-
-function integrate(after: StreamState): Wanted[] {
-  if (after.status !== "integrating") return [];
-  return [{ kind: "Integrate", head: after.head, ...(isRoundOwed(after) ? { roundOwed: true } : {}) }];
 }
 
 function assessmentOf(after: StreamState): Wanted[] {
@@ -220,7 +210,7 @@ function asBefore(after: StreamState): Wanted[] {
     case "reviewing":
       return review(after);
     case "integrating":
-      return integrate(after);
+      return askTrunkToTakeStream(after);
     case "reverifying":
       return [...partOfRoundAwaited(after, "integration"), ...unheldRoundBesideChecks(after)];
     case "proving":
@@ -260,14 +250,17 @@ function wantedAfter(after: StreamState, event: StreamEvent): Wanted[] {
     case "StepSealed":
       return assessmentOf(after);
     case "ChangeAssessed":
-      return [...review(after), ...integrate(after)];
+      return [...review(after), ...askTrunkToTakeStream(after)];
     case "ReviewFailed":
     case "ReviewPostponed":
+    case "JoinedReviewAsked":
       return review(after);
     case "ReviewPassed":
     case "AuthorizationHeld":
-      return integrate(after);
+    case "JoiningUndone":
+      return askTrunkToTakeStream(after);
     case "StreamRebased":
+    case "ClashJoined":
       return [{ kind: "RunGates", purpose: "integration" }];
     case "StreamResumed":
     case "StreamAuthorized":

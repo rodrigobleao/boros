@@ -935,9 +935,14 @@ When that number falls under the streams whose work is under way, each keeps its
 How many are open, from the readings of the machine and between a lowest and a highest number, is the rule of `keepPlacesAfterReading`, in `packages/kernel/src/scheduling/open-places.ts`; nothing reads the machine or obeys that rule yet.
 
 The streams that are ready to enter the trunk stand in one line for each project of each organization, and `linesOfStreamsReadyToEnter`, in `packages/kernel/src/scheduling/entry-line.ts`, answers those lines from their logs and from which integrations its caller says are under way, so no event is recorded for it.
-A stream is in the line while it is `integrating`, `proving` or `reverifying`, or `checking` for a round that it owes before the trunk: it joins at the event that brings it to one of the four from any other, it keeps its place while it goes from one to another, and one that leaves and becomes ready again joins at the end, or among the urgent ones when it is urgent.
-The line is in the order the streams became ready, but the one whose integration began stays first until it leaves, also when the clock was set back: first comes the one whose log shows that its integration went on since it joined, unless the caller says that it came back after it waited outside the line, then the one whose integration the caller says is under way, then the urgent ones in the order they were created, then the one ready at the earliest instant, then the one created first.
-An urgent stream so stands right behind the one whose entry is under way, which is never disturbed, and before every one whose entry did not begin; with none urgent the line is the one it was before there was urgency.
+A stream is in the line while it is `integrating`, `proving` or `reverifying`, `checking` for a round that it owes before the trunk, or `reviewing` the places of a clash that a program joined: it joins at the event that brings it to one of the five from any other, it keeps its place while it goes from one to another, and one that leaves and becomes ready again joins at the end, or among the urgent ones when it is urgent.
+The line is in the order the streams became ready, but the one whose integration began stays first until it leaves, also when the clock was set back: first comes the one whose log shows that its integration went on since it joined, unless the caller says that it came back after it waited outside the line, of two such the one whose joined places were asked to be read, and of two of those the one asked at the earliest instant, then the one whose integration the caller says is under way, then the urgent ones in the order they were created, then the one ready at the earliest instant, then the one created first.
+A stream whose joined places wait to be read, since the runtime of that review takes no work or since the review gave its place, is out of the line while it waits, so the next one may enter and a limit of a runtime never stops the trunk.
+It keeps its turn meanwhile: when the review goes on it stands before one that began since, whose entry then waits, the one case in which an entry under way is made to wait for another stream.
+The caller always says the instant that such a wait is measured at, and the work loop, each turn of a batch and `boros status` give the one that the clock of boros shows then, so the turn is back as soon as the runtime takes work again, and not only once the review answers.
+A stream that stands in a batch already, as told below, stays before it.
+What a review answers shows no integration that went on, since a review needs no turn: a stream taken up again while its joined places were read, and approved or refused behind one whose entry is under way, stays behind it.
+An urgent stream so stands right behind the one whose entry is under way, which it never disturbs, and before every one whose entry did not begin; with none urgent the line is the one it was before there was urgency.
 Which streams are urgent the caller says too: the work loop and `boros status` both take them from the one reading that "Stopping a stream, and taking it up again" describes.
 A caller may tell the scheduler which streams take no place, as the ones that wait behind the first of their line: they want none, hold none and do not start.
 While no batch is kept for the project, as told below, only the first of each line is put on top of the trunk and checked there.
@@ -1134,7 +1139,7 @@ Without the field, for the gates of a step, and for a stream that owes a round o
   Which of the two it is comes from the event that asked for the checks, so what the other round wrote in the log meanwhile changes nothing.
 - The first refusal that counts sends the stream back once, exactly as a refusal by that round alone does: `broken_after_rebase` for the checks, `change_refused` for the unheld gates. What the other round reports later is stale, and the work behind it is ended, as told below.
 - A gate that could not run, an effect that was given up and a cancel park the stream, and once it is taken up again it asks for what had not passed.
-- An answer that the stream was put elsewhere or clashes there, `rebased` or `conflict`, ends both rounds, under the number of either that did not pass.
+- An answer that the stream was put elsewhere or clashes there, `rebased`, `conflict` or `joined`, ends both rounds, under the number of either that did not pass.
 - The stream holds a place until the unheld gates pass, and none while only the checks are left, and it keeps its turn in the line all along.
 - What is told of a refusal, to a run, an analyst or a person, names the side by the purpose of its `GatesFailed`, `integration` for the checks and `entry` for the unheld gates, since the state before it is the same for both.
   The rounds told to an analyst hold what each side said under a title of its own, the pull request names both passes whichever came first, and `boros status` says which of the two the stream still waits for.
@@ -1383,7 +1388,7 @@ The references are looked for in the whole intent, comments too, and the first o
   A clash is read from the log, as the feedback of a retry or of the question to an analyst at the end of the ladder, or from the state of a stream taken up again where only that says it.
   The whole change is read again when no review approved it, after a new plan, when it changes no file, and when the approved commit is not found.
   When a review rejected the change after the approval, the next one is told those findings, as after any rejection.
-  The event of a review that ended says in `changeRead` which of the two readings it was: of the whole change, or of what changed since an approval, and then which commit was approved.
+  The event of a review that ended says in `changeRead` which of three readings it was: of the whole change, of what changed since an approval, and then which commit was approved, or of the joined places of a clash, told under "Stopping a stream, and taking it up again", which the kernel takes and nothing reports yet.
   A review that is told the findings of a rejection is a reading of the whole change.
   One that was put off, or whose request was called invalid, read nothing and says nothing, and an event written before the field is taken for neither.
   `boros history` says the reading in the line of the review, and `boros report` counts the reviews of each reading and how they ended: approved, rejected or with no verdict.
@@ -2762,6 +2767,29 @@ A generated file that did not clash keeps what git made of the two.
 A path of `generated` may be marked `toCome: true`, for a file that does not exist yet: reading the project file takes the mark off, so everyone who uses `generated` has plain paths, and keeps the marked ones in `generatedToCome` of the project that was read.
 Then the stream goes its whole way again: its gates, its commit, which is now one commit for the whole stream, a reading with all its rounds, and the trunk.
 It stops only when that step has no attempt left and its analyst says stop or gives no answer, as "A step that keeps failing" says.
+
+The kernel takes `joined` from `ReportIntegration` wherever it takes `conflict`: the program joined the clash, as the commit `head`, made `from` the commit that the stream had, `onto` that commit of the trunk, with the joined files counted and the first of them named as those of a clash are.
+Nothing sends it yet, so no stream takes the way told here, whose rules are in `decide/decide-joined-clash.ts` and `evolve/evolve-joined-clash.ts` of the kernel.
+The log says `ClashJoined` with the same facts, and the stream is `reverifying` at the joined head, whose gates of this machine are asked; a refusal there is asked again as often as `gates.rerunsOnFailure` says.
+
+- When those gates pass, `JoinedReviewAsked` says that the joined places are to be read, by which reviewer, and in `next` what comes after: the trunk, the checks at the remote, or those and the last gates.
+  The stream is `reviewing`, and its `ReviewChange` carries the three commits of the joining in `joined`; the policy that lets a tier in unread does not spare it that review.
+  The review is numbered after the rounds that the change had, and counts for none of them.
+- When the review approves, the stream goes on where it stood, at the joined head, with what the gates left in doubt: to what `next` says.
+- When a gate refuses for good, the review rejects, or it ended with no verdict as often as `maxAttemptsPerStep` allows, one event, `JoiningUndone`, says who refused and why, and the stream is `integrating` again at the commit it was joined from.
+  Its `Integrate` says in `joiningUndone` which joining was undone, and a `conflict` that answers takes the rung it takes without a joining, with why the joining was refused in `joiningRefused` of its feedback.
+- When the trunk moves before a joining is judged, one that is only put on top of the new trunk stays under judgement, and one that clashes again, or is joined again, is undone, since a second joining over an unread one would let the first in unread.
+
+No joining that was refused parks its stream, also when a cause outside the work stands for the gate that refused it, and a joining spends nothing but the cost of its review: the attempt, the round of review, the word of the owner, the feedback, the open findings and the movement stay as they were.
+What a runtime said of itself when it put the review off is kept as well, for the scheduler, and a request of that review that was called invalid is forgotten when the review ends.
+The stream keeps its turn in the line to the trunk from the joining on, while its joined places are read and once the joining is undone, so the streams behind it wait for that review, but not while the review waits for its runtime or for a place.
+
+- Parked, cancelled or told to stop before a joining is judged to its end, and taken up again, the stream asks for what it waited for, the gates or the review of the same joined places, and never for a run.
+  Like any stream taken up again it joins the line at its end.
+  One that stopped after its joining was undone, and before the trunk answered, still says at the trunk which joining that was, and a clash that answers still says why it was refused.
+- That review is put off, goes to the route that stands in, gives its place and has its request called invalid as any review does, and the joined places go with it.
+- After the approval nothing of the joining is left to undo: a trunk that moved cleanly has its gates judge the stream anew, and a refusal by the checks at the remote or by the last gates sends the work back as it does for any stream on a newer trunk.
+  A second clash that is joined names the head that the stream had, which is the first joined head when nothing moved it since, as the commit it was made from, and undoing it goes back there and no further.
 
 Work that a review sends back for something that only a newer trunk holds is put on top of that trunk in the same way, before the setup and the run that answers the review: a run may not move its branch, so on the old commit nobody could repair it.
 It is done when a finding of that refusal has `needsCurrentTrunk` and the trunk, read from the remote first, is past the commit of the trunk under the stream, for the same hands and for the rescue, and also for a change that changes no file.

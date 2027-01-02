@@ -66,9 +66,17 @@ function everyStartUnder(limits: Held): StreamEvent[] {
   ].flatMap(({ events }) => events.slice(-1));
 }
 
+const ALWAYS_START_WORK = [
+  "PlanningStarted",
+  "RunStarted",
+  "DiagnosisStarted",
+  "JoinedReviewAsked",
+  "PlaceTakenAgain",
+];
+
 function startsWork(event: StreamEvent): boolean {
   if (event.type === "ChangeAssessed") return event.reviewer !== undefined;
-  return ["PlanningStarted", "RunStarted", "DiagnosisStarted", "PlaceTakenAgain"].includes(event.type);
+  return ALWAYS_START_WORK.includes(event.type);
 }
 
 function conditionsExpectedOf(event: StreamEvent, given: StartConditions): StartConditions {

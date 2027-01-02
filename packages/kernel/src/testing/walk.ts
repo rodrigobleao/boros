@@ -1,6 +1,6 @@
 import { decide } from "../decide/decide.ts";
 import { evolve } from "../evolve/evolve.ts";
-import { CommitIdSchema, NOTHING_ASKED, type Plan } from "../plan/plan.ts";
+import { type CommitId, CommitIdSchema, NOTHING_ASKED, type Plan } from "../plan/plan.ts";
 import type { Policy } from "../policy/policy.ts";
 import { holdsInForce } from "../scheduling/schedule.ts";
 import { InstantSchema } from "../shared/instant.ts";
@@ -86,6 +86,10 @@ export function askOf(state: StreamState): number {
   return "ask" in state ? state.ask : NOTHING_ASKED;
 }
 
+function commitsOfMoveAt(from: CommitId, turn: number) {
+  return { from, head: commitNumber(turn), trunk: commitNumber(turn + 1) };
+}
+
 /**
  * The go of the scheduler, as it gives it: with the holds that the stream knows and that are in
  * force at the turn, the only stream that a walk has. Or with nothing, as an older one did.
@@ -140,10 +144,10 @@ export function answers(state: StreamState, turn: number, plan: Plan = SOME_PLAN
       return reverifyingReportsAt(turn, state, { commit: commitNumber(turn), trunk: commitNumber(turn + 1) });
     case "checking":
       return isOwedRoundAwaited(state)
-        ? lastGatesReportsAt(turn, ask, commitNumber(turn), commitNumber(turn + 1))
+        ? lastGatesReportsAt(turn, ask, commitsOfMoveAt(state.head, turn))
         : gatesReportsAt(turn, ask, commitNumber(turn), "checks");
     case "proving":
-      return lastGatesReportsAt(turn, ask, commitNumber(turn), commitNumber(turn + 1));
+      return lastGatesReportsAt(turn, ask, commitsOfMoveAt(state.head, turn));
     case "sealing":
       return [sealReportAt(turn, ask, commitNumber(turn))];
     case "assessing":

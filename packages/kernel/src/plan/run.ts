@@ -187,11 +187,23 @@ export const GatePassSchema = z.object({
 export const TimeWentToSchema = z.enum(["commands", "model", "not_known"]);
 export type TimeWentTo = z.infer<typeof TimeWentToSchema>;
 
+export const RefusalOfJoiningSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("gate"), ...GateFailureSchema.shape }),
+  z.object({ kind: z.literal("review"), findings: FindingsSchema }),
+  z.object({ kind: z.literal("no_verdict"), why: SummarySchema }),
+  z.object({ kind: z.literal("clashed_again") }),
+]);
+export type RefusalOfJoining = z.infer<typeof RefusalOfJoiningSchema>;
+
 export const AttemptsExhaustedFailureSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("run_failed"), why: SummarySchema }),
   z.object({ kind: z.literal("past_limit"), why: SummarySchema, timeWentTo: TimeWentToSchema }),
   z.object({ kind: z.literal("gate_failed"), ...GateFailureSchema.shape }),
-  z.object({ kind: z.literal("conflict"), clashing: ClashingSchema.optional() }),
+  z.object({
+    kind: z.literal("conflict"),
+    clashing: ClashingSchema.optional(),
+    joiningRefused: RefusalOfJoiningSchema.optional(),
+  }),
   z.object({ kind: z.literal("change_refused"), ...ChangeFailureSchema.shape }),
 ]);
 export type AttemptsExhaustedFailure = z.infer<typeof AttemptsExhaustedFailureSchema>;

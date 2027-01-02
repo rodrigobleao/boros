@@ -9,6 +9,7 @@ import { CLASHING_WITH_TRUNK } from "./walk-examples.ts";
 const ROUND_OWED = { kind: "round_owed" } as const;
 const ENTERED_WITH_IN_A_WALK = ["price-list", "orders-page"].map((name) => StreamIdSchema.parse(name));
 
+type CommitsOfMove = { readonly from: CommitId; readonly head: CommitId; readonly trunk: CommitId };
 type IntegrationReport = Extract<StreamCommand, { readonly type: "ReportIntegration" }>;
 type EnteredTogether = Omit<Extract<IntegrationOutcome, { readonly kind: "merged" }>, "kind" | "commit">;
 
@@ -35,7 +36,7 @@ export function integrationReportsAt(
   return [
     ...(isOwedRoundAnswered ? [{ type: "ReportIntegration", ask, outcome: ROUND_OWED } as const] : []),
     { type: "ReportIntegration", ask, outcome: entered },
-    ...movedTrunkReportsAt(turn, ask, rebased, trunk),
+    ...movedTrunkReportsAt(turn, ask, { from: merged, head: rebased, trunk }),
     { type: "ReportIntegration", ask, outcome: { kind: "gates_next" } },
   ];
 }
@@ -43,22 +44,21 @@ export function integrationReportsAt(
 export function movedTrunkReportsAt(
   turn: number,
   ask: number,
-  head: CommitId,
-  trunk: CommitId,
+  { from, head, trunk }: CommitsOfMove,
 ): IntegrationReport[] {
   const onto = turn % 3 === 0 ? {} : { onto: trunk };
   const clashing = turn % 2 === 0 ? { clashing: CLASHING_WITH_TRUNK } : {};
   return [
     { type: "ReportIntegration", ask, outcome: { kind: "rebased", head, ...onto } },
     { type: "ReportIntegration", ask, outcome: { kind: "conflict", ...clashing } },
+    {
+      type: "ReportIntegration",
+      ask,
+      outcome: { kind: "joined", head, from, onto: trunk, files: CLASHING_WITH_TRUNK },
+    },
   ];
 }
 
-export function lastGatesReportsAt(
-  turn: number,
-  ask: number,
-  commit: CommitId,
-  trunk: CommitId,
-): StreamCommand[] {
-  return [...gatesReportsAt(turn, ask, commit, "checks"), ...movedTrunkReportsAt(turn, ask, commit, trunk)];
+export function lastGatesReportsAt(turn: number, ask: number, commits: CommitsOfMove): StreamCommand[] {
+  return [...gatesReportsAt(turn, ask, commits.head, "checks"), ...movedTrunkReportsAt(turn, ask, commits)];
 }

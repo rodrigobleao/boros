@@ -1,4 +1,5 @@
 import { FIRST_ATTEMPT, type ParkReason } from "../plan/plan.ts";
+import { copyWhyJoiningWasRefused } from "../state/evolution.ts";
 import { type Progress, progressWithoutStatusFields } from "../state/progress.ts";
 import { hasReadingGivenPlace, type Steady, type StreamState, stoppedFor } from "../state/state.ts";
 
@@ -81,7 +82,8 @@ export function isRefusalThereClashWithTrunk(stopped: Steady): boolean {
 
 function repairOnWayIntoTrunk(stopped: Extract<Steady, { status: "integrating" | "proving" }>): Steady {
   if (!isRefusalThereClashWithTrunk(stopped)) return anew(stopped, false);
-  return anew({ ...stopped, feedback: { kind: "conflict" } }, false);
+  const feedback = { kind: "conflict", ...copyWhyJoiningWasRefused(stopped) } as const;
+  return anew({ ...stopped, feedback }, false);
 }
 
 /** A stream with no plan waits to be planned, with the tries it had left or with all of them. */

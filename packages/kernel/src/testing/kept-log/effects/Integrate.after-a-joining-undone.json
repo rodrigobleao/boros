@@ -1,0 +1,10 @@
+{
+  "kind": "Integrate",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "joiningUndone": {
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "from": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "onto": "dddddddddddddddddddddddddddddddddddddddd"
+  },
+  "ask": 10
+}

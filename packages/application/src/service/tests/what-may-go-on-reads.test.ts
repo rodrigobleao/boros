@@ -19,7 +19,7 @@ describe("the logs read beside the open streams to find what may go on", () => {
           logsRead.push(id);
           return tx.eventsOf(id);
         };
-        await readWhatMayGoOn({ ...tx, eventsOf }, open, NOTHING_UNDER_WAY);
+        await readWhatMayGoOn({ ...tx, eventsOf }, open, NOTHING_UNDER_WAY, app.clock);
         return logsRead;
       });
     expect(await readBesideOpen()).toEqual([]);

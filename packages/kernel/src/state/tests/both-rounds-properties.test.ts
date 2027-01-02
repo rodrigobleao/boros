@@ -42,6 +42,7 @@ function whatIsOwedAfter(owed: Owed | undefined, event: StreamEvent, before: Str
   const head = headOf(before);
   switch (event.type) {
     case "StreamRebased":
+    case "ClashJoined":
       return { head: event.head, rounds: new Set(["integration"]) };
     case "EntryGatesAwaited":
       return head && { head, rounds: new Set([...(owed?.rounds ?? []), "entry"]) };
@@ -50,6 +51,7 @@ function whatIsOwedAfter(owed: Owed | undefined, event: StreamEvent, before: Str
         owed && { ...owed, rounds: new Set([...owed.rounds].filter((round) => round !== event.purpose)) }
       );
     case "RunStarted":
+    case "JoiningUndone":
       return undefined;
     default:
       return owed;
@@ -101,6 +103,7 @@ describe("a stream with the checks at the remote and the unheld gates under way,
       "checks, AnalystAskedAtLadderEnd",
       "checks, ChecksSent",
       "checks, ChecksToldStuck",
+      "checks, ClashJoined",
       "checks, GatesAskedAgain",
       "checks, GatesCouldNotRun",
       "checks, GatesFailed",
@@ -112,6 +115,7 @@ describe("a stream with the checks at the remote and the unheld gates under way,
       "checks, StreamRebased",
       "checks, StuckChecksWentOn",
       "unheld gates, AnalystAskedAtLadderEnd",
+      "unheld gates, ClashJoined",
       "unheld gates, GatesAskedAgain",
       "unheld gates, GatesCouldNotRun",
       "unheld gates, GatesFailed",

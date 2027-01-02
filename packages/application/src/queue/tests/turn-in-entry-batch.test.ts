@@ -6,7 +6,12 @@ import { keepByHand, readKnown } from "../../testing/batches-kept.ts";
 import { PROJECT_CHECKED_ONCE_WHOLE } from "../../testing/checked-projects.ts";
 import { entriesInOrder, first, kindsInLogOf, second, third } from "../../testing/entry-line.ts";
 import type { TestApplication } from "../../testing/fakes.ts";
-import { keepTrunkFromBeingRead, letStreamsEnterTogether, readStanding } from "../../testing/put-in-batch.ts";
+import {
+  keepTrunkFromBeingRead,
+  leaveStreamsInLine,
+  letStreamsEnterTogether,
+  readStanding,
+} from "../../testing/put-in-batch.ts";
 import {
   askForWork,
   books,
@@ -26,6 +31,16 @@ async function findWorkOf(app: TestApplication, stream: StreamId) {
   const found = pending.find((each) => each.stream === stream);
   if (!found) throw new Error(`Nothing waits for the stream ${stream}.`);
   return found;
+}
+
+async function carryOutWorkOf(
+  app: TestApplication,
+  stream: StreamId,
+  isDone: () => Promise<boolean>,
+): Promise<void> {
+  for (let turn = 0; turn < 10 && !(await isDone()); turn += 1)
+    await dispatch(app, await findWorkOf(app, stream));
+  expect(await isDone()).toBe(true);
 }
 
 async function listBegun(app: TestApplication): Promise<EffectId[]> {
@@ -162,7 +177,7 @@ describe("the turn of a stream in a batch", () => {
   it("ends with no answer and nobody standing when the line is empty by then", async () => {
     const { app } = await letStreamsEnterTogether({ streams: [first, second] });
     const pending = await findWorkOf(app, first);
-    const turn = await app.store.transaction((tx) => takeTurnInEntryBatch(tx, pending));
+    const turn = await app.store.transaction((tx) => takeTurnInEntryBatch(tx, pending, app.clock));
     if (turn === undefined) throw new Error("It is not the turn of the first.");
     expect(turn).toMatchObject({ kind: "is_put", place: { kind: "trunk" } });
     await app.store.transaction((tx) => tx.postponeEffect(pending.id));
@@ -191,5 +206,25 @@ describe("the turn of a stream in a batch", () => {
     const today = await letMapsWaitForRedTrunk({ isBatchKept: false });
     expect(await readKnown(today.app)).toBeUndefined();
     expect(logOfMaps).toEqual(today.logOfMaps);
+  });
+});
+
+describe("what is kept of a batch, before anyone takes the next turn", () => {
+  it("has it closed as soon as the last of the line stands, so nobody who joins the line then follows it", async () => {
+    const { app } = await letStreamsEnterTogether({ streams: [first, second] });
+    await carryOutWorkOf(app, first, async () => (await readStanding(app)).standing.includes(first));
+    expect((await readStanding(app)).stage).toBe("gathering");
+    await carryOutWorkOf(app, second, async () => (await readStanding(app)).standing.includes(second));
+    expect(await readStanding(app)).toMatchObject({ stage: "closed", standing: [first, second] });
+  });
+
+  it("has nobody standing as soon as the last of it entered, and lets one more into the next", async () => {
+    const { app } = await leaveStreamsInLine({ streams: [first, second] });
+    await keepByHand(app, { nextMayHave: 1 });
+    await carryOutWorkOf(app, first, async () => (await statusOf(app, first)).status === "merged");
+    expect(await readKnown(app)).toMatchObject({
+      nextMayHave: 2,
+      batch: { stage: "gathering", standing: [] },
+    });
   });
 });

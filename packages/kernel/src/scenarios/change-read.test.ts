@@ -21,7 +21,8 @@ import { apply, commitNumber, usageAt, walk } from "../testing/walk.ts";
 
 const WHOLE: ChangeRead = { kind: "whole" };
 const SINCE_APPROVAL: ChangeRead = { kind: "since_approval", approved: commitNumber(3) };
-const READINGS = [WHOLE, SINCE_APPROVAL];
+const JOINED_PLACES: ChangeRead = { kind: "joined_places" };
+const READINGS = [WHOLE, SINCE_APPROVAL, JOINED_PLACES];
 
 const putOff = { ...approved, outcome: { kind: "postponed", until: 1_766_707_000_000, why: "no quota" } };
 const calledInvalid = { ...approved, outcome: { kind: "invalid_request", why: "no text" } };

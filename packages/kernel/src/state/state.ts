@@ -8,6 +8,7 @@ import type { Forecast } from "../policy/forecast.ts";
 import type { Instant } from "../shared/instant.ts";
 import type { StreamEvent } from "./events.ts";
 import type { InTrunk } from "./events-trunk.ts";
+import type { MayBeJoined, MayHaveJoinedPlacesToRead, MayHaveUndoneJoining } from "./evolution.ts";
 import {
   type Aside,
   type Asked,
@@ -32,6 +33,7 @@ export type { Hold } from "./progress.ts";
 type Judged = { readonly awaits: "gates" | "checks" } & Doubted;
 
 export type UnheldRound = { readonly ask: number; readonly hasPassed: boolean } & Doubted;
+type JudgedOnTrunk = { readonly head: CommitId; readonly unheld?: UnheldRound };
 
 /** What a stream with an intent and no plan yet keeps. */
 export type Unplanned = {
@@ -130,10 +132,10 @@ export type Steady =
       /** Set when the reviewer could not take the work: the review is asked again after it. */
       readonly hold: Hold | undefined;
     } & ReadingUnderWay &
+      MayHaveJoinedPlacesToRead &
       Progress)
-  | ({ readonly status: "integrating"; readonly head: CommitId } & Progress)
-  | ({ readonly status: "reverifying"; readonly head: CommitId; readonly unheld?: UnheldRound } & Judged &
-      Progress)
+  | ({ readonly status: "integrating"; readonly head: CommitId } & MayHaveUndoneJoining & Progress)
+  | ({ readonly status: "reverifying" } & JudgedOnTrunk & MayBeJoined & Judged & Progress)
   | ({ readonly status: "proving"; readonly head: CommitId } & Doubted & Progress);
 
 export type WhereLadderEnds = Extract<

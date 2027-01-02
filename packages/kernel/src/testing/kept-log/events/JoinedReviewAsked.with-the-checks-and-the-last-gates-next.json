@@ -1,0 +1,21 @@
+{
+  "meta": {
+    "id": "order-dates-event-04",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-dates",
+    "sequence": 4,
+    "causedBy": "order-dates-command-04",
+    "occurredAt": 1767400240000
+  },
+  "body": {
+    "type": "JoinedReviewAsked",
+    "reviewer": {
+      "runtime": "codex"
+    },
+    "next": "checks_and_last_gates"
+  }
+}

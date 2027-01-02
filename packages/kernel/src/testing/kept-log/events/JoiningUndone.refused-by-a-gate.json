@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "id": "order-dates-event-05",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-dates",
+    "sequence": 5,
+    "causedBy": "order-dates-command-05",
+    "occurredAt": 1767400300000
+  },
+  "body": {
+    "type": "JoiningUndone",
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "from": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "onto": "dddddddddddddddddddddddddddddddddddddddd",
+    "refusal": {
+      "kind": "gate",
+      "gate": "tests",
+      "detail": "1 test failed: the list shows the date of each order."
+    }
+  }
+}

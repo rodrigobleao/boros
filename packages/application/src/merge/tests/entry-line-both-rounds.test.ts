@@ -60,7 +60,7 @@ describe("the second stream in the line, with one of its two rounds begun", () =
     });
     const tx = { checksOnTrunkOf: async () => [passed], knownOfEntryBatchIn: () => undefined };
 
-    const held = await readWhatEntryLineHolds(tx, open, [begun], new Set(), new Set());
+    const held = await readWhatEntryLineHolds(tx, open, [begun], new Set(), new Set(), handClock());
     expect(held.behind).toEqual(new Set([behind]));
   });
 });

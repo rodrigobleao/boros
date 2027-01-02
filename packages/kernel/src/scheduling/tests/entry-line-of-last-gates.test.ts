@@ -35,7 +35,7 @@ function joinLineAt(id: string, instant: number) {
 }
 
 const lineOf = (streams: readonly ReturnType<typeof joinLineAt>[]) =>
-  linesOfStreamsReadyToEnter(streams, NOTHING_UNDER_WAY).map(({ first, behind }) => [first, ...behind]);
+  linesOfStreamsReadyToEnter(streams, NOW, NOTHING_UNDER_WAY).map(({ first, behind }) => [first, ...behind]);
 
 const onTopWithBothNext = [rebasedAs(commitNumber(8)), passedHereWithEntryGatesNext];
 

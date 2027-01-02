@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CommitIdSchema } from "./plan.ts";
 import { MAX_CHANGED_PATH_CHARS } from "./risk.ts";
 
 export const MAX_NAMED_CLASHING_PATHS = 20;
@@ -17,3 +18,12 @@ export function countAndNameClashingPaths(clashing: readonly string[]): Clashing
   const nameable = clashing.filter((path) => path.length <= MAX_CHANGED_PATH_CHARS);
   return { count: clashing.length, paths: nameable.slice(0, MAX_NAMED_CLASHING_PATHS) };
 }
+
+export const CommitsOfJoiningSchema = z.object({
+  head: CommitIdSchema,
+  from: CommitIdSchema,
+  onto: CommitIdSchema,
+});
+
+export const JoinedClashSchema = CommitsOfJoiningSchema.extend({ files: ClashingSchema });
+export type JoinedClash = Readonly<z.infer<typeof JoinedClashSchema>>;

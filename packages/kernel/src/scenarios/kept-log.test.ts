@@ -220,6 +220,25 @@ describe("the kept log", () => {
     ]);
   });
 
+  it("goes back to the commit it had when a joining is undone, and enters at the head of one that was approved", () => {
+    const path = "../testing/kept-log/streams/two-clashes-joined-and-one-undone.jsonl";
+    const kept = readKeptStream(KEPT_STREAMS[path]).map(({ body }) => body);
+    const statesAfter = (type: string) =>
+      kept.flatMap((body, place) =>
+        body.type === type ? [kept.slice(0, place + 1).reduce(evolve, ABSENT)] : [],
+      );
+    const [firstHead, secondHead] = ["b".repeat(40), "e".repeat(40)];
+    expect(statesAfter("ClashJoined")).toMatchObject([
+      { status: "reverifying", head: firstHead, joined: { from: "a".repeat(40) } },
+      { status: "reverifying", head: secondHead, joined: { from: "c".repeat(40) } },
+    ]);
+    expect(statesAfter("JoiningUndone")).toMatchObject([{ status: "integrating", head: "a".repeat(40) }]);
+    expect(kept.slice(0, -1).reduce(evolve, ABSENT)).toMatchObject({
+      status: "integrating",
+      head: secondHead,
+    });
+  });
+
   it("holds no path of a machine and no address of mail", () => {
     const everything = JSON.stringify([
       RECORDED_EVENTS,

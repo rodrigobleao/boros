@@ -12,3 +12,7 @@ export type EndedRun = Pick<Extract<StoredEvent["body"], { type: "RunFailed" }>,
 export function endedRunShown({ step, attempt, base }: EndedRun): string {
   return `${stepShown(step, attempt)}${base === undefined ? "" : `, base ${shortCommitShown(base)}`}`;
 }
+
+export function stepNamed(step: number): string {
+  return `step ${step + FIRST_STEP_NUMBER_OFFSET}`;
+}

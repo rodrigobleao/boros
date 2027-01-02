@@ -30,9 +30,12 @@ describe("a stream judged on top of what is under it, whatever it was told befor
       .map(({ before, events }) => `${before.awaits}, ${events.map(({ type }) => type).join()}`);
     expect([...new Set(seen)].sort()).toEqual([
       "checks, AnalystAskedAtLadderEnd",
+      "checks, ClashJoined",
       "checks, StepRetryGranted",
       "checks, StreamRebased",
       "gates, AnalystAskedAtLadderEnd",
+      "gates, ClashJoined",
+      "gates, JoiningUndone",
       "gates, StepRetryGranted",
       "gates, StreamRebased",
     ]);
@@ -58,7 +61,8 @@ describe("a stream judged on top of what is under it, whatever it was told befor
         ok: false,
         refusal: { reason: "stale_report" },
       });
-      expect(["parked", "stopping"]).toContain(told(policy, after, cancel).after.status);
+      const ended = after.status === "integrating" ? { ...cancel, integrationNotBegun: true } : cancel;
+      expect(["parked", "stopping"]).toContain(told(policy, after, ended).after.status);
     }
   });
 

@@ -1,0 +1,14 @@
+{
+  "type": "ReportIntegration",
+  "ask": 7,
+  "outcome": {
+    "kind": "joined",
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "from": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "onto": "dddddddddddddddddddddddddddddddddddddddd",
+    "files": {
+      "count": 2,
+      "paths": ["docs/orders.md", "src/orders/list.ts"]
+    }
+  }
+}

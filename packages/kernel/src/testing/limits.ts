@@ -1,4 +1,4 @@
-import { type Clashing, MAX_NAMED_CLASHING_PATHS } from "../plan/clashing-paths.ts";
+import { MAX_NAMED_CLASHING_PATHS } from "../plan/clashing-paths.ts";
 import {
   MAX_PART_OF_BOROS_NAME_CHARS,
   MAX_PART_OF_BOROS_PATH_CHARS,
@@ -17,7 +17,7 @@ import {
   type Plan,
   PlanSchema,
 } from "../plan/plan.ts";
-import { type Change, MAX_CHANGED_PATH_CHARS, MAX_NAMED_JUDGES } from "../plan/risk.ts";
+import type { Change } from "../plan/risk.ts";
 import {
   type Finding,
   type GateFailure,
@@ -31,7 +31,7 @@ import {
   MAX_REMOTE_REFUSAL_DETAIL_CHARS,
   MAX_SESSION_CHARS,
 } from "../plan/run.ts";
-import { MAX_NAMED_OUTSIDE_PATHS, type Outside } from "../plan/step-paths.ts";
+import { MAX_NAMED_OUTSIDE_PATHS } from "../plan/step-paths.ts";
 import { EffectIdSchema, ID_MAX_CHARS, type StreamId, StreamIdSchema } from "../shared/ids.ts";
 import {
   type AnalysisOutcome,
@@ -47,6 +47,7 @@ import {
 import { MAX_LOST_OUTPUT_END_CHARS, MAX_SIGNAL_NAME_CHARS } from "../state/processes-ended.ts";
 import type { TrunkOutcome } from "../state/trunk.ts";
 import { fillToldOfRemoteChecks } from "./asked-by-nothing.ts";
+import { fullCountedPaths, fullPaths } from "./full-paths.ts";
 import { enterWithAsManyAsMay } from "./walk-integration.ts";
 import { fullUnnoticedChanges } from "./walk-mends.ts";
 
@@ -103,26 +104,11 @@ function fullPlace(place: Place): Place {
   return { ...place, address: filled(asked, MAX_WEB_ADDRESS_CHARS) };
 }
 
-/**
- * More files than a reviewer is named, each under a folder whose name makes the path as long as
- * a path may be. The name of the file is kept, so the tier of the change is the one it had.
- */
-function fullPaths(paths: readonly string[]): string[] {
-  return paths.flatMap((path) =>
-    every(MAX_NAMED_JUDGES + 1, (index) => {
-      const folder = filled(`${index}`, MAX_CHANGED_PATH_CHARS - path.length - 1);
-      return `${folder}/${path}`;
-    }),
-  );
-}
-
-function fullCountedPaths(counted: Outside | Clashing, most: number): Outside & Clashing {
-  const paths = fullPaths(counted.paths).slice(0, most);
-  return { count: Math.max(counted.count, paths.length), paths };
-}
-
 function fullIntegration(outcome: IntegrationOutcome): IntegrationOutcome {
   if (outcome.kind === "merged") return { ...outcome, ...enterWithAsManyAsMay(outcome) };
+  if (outcome.kind === "joined") {
+    return { ...outcome, files: fullCountedPaths(outcome.files, MAX_NAMED_CLASHING_PATHS) };
+  }
   if (outcome.kind !== "conflict" || outcome.clashing === undefined) return outcome;
   return { ...outcome, clashing: fullCountedPaths(outcome.clashing, MAX_NAMED_CLASHING_PATHS) };
 }

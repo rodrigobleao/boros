@@ -112,6 +112,7 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "ReplanningStarted":
     case "AnalystAskedAtLadderEnd":
     case "ChangeAssessed":
+    case "JoinedReviewAsked":
       return false;
     case "DiagnosisPostponed":
     case "ReplanningPostponed":
@@ -164,6 +165,8 @@ function inPlaceAfter(body: StoredEvent["body"], before: boolean): boolean {
     case "EntryGatesAwaited":
     case "OwedRoundAwaited":
     case "StreamRebased":
+    case "ClashJoined":
+    case "JoiningUndone":
     case "StreamMerged":
     case "ChangeRecorded":
     case "TrunkAskedAgain":

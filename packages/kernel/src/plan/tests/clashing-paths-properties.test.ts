@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Policy } from "../../policy/policy.ts";
 import type { StreamCommand } from "../../state/commands.ts";
+import { copyWhyJoiningWasRefused, isJoiningJudgedByGates } from "../../state/evolution.ts";
 import { plan, policy, policyWithLadderSoonAtItsEnd } from "../../testing/arbitraries.ts";
 import { effectsOfTurn } from "../../testing/telling.ts";
 import { apply, type Turn, walk } from "../../testing/walk.ts";
@@ -15,8 +16,9 @@ type ClashTurn = { readonly turn: Turn; readonly clashing: Clashing | undefined 
 
 function clashesHeardIn(turns: readonly Turn[]): ClashTurn[] {
   return turns.flatMap((turn) => {
-    const { command, events } = turn;
+    const { before, command, events } = turn;
     if (command.type !== "ReportIntegration" || command.outcome.kind !== "conflict") return [];
+    if (isJoiningJudgedByGates(before)) return [];
     return events.length === 0 ? [] : [{ turn, clashing: command.outcome.clashing }];
   });
 }
@@ -64,7 +66,11 @@ describe("what a clash says of its paths", () => {
             throw new Error(`A clash was followed by ${event?.type}.`);
           }
           const said = clashing === undefined ? {} : { clashing };
-          expect(event.feedback).toStrictEqual({ kind: "conflict", ...said });
+          expect(event.feedback).toStrictEqual({
+            kind: "conflict",
+            ...said,
+            ...copyWhyJoiningWasRefused(turn.before),
+          });
           followedBy.add(event.type);
         }
       }),

@@ -16,8 +16,9 @@ export function reverifyingReportsAt(
   { commit, trunk }: CommitsOfTurn,
 ): StreamCommand[] {
   const { ask, awaits } = state;
+  const move = { from: state.head, head: commit, trunk };
   const ofGates = gatesReportsAt(turn, ask, commit, awaits);
-  const ofMovedTrunk = movedTrunkReportsAt(turn, ask, commit, trunk);
+  const ofMovedTrunk = movedTrunkReportsAt(turn, ask, move);
   if (awaits === "gates") {
     const bothNext: StreamCommand = { type: "ReportLocalGatesPassed", ask, entryGatesNext: true };
     const [passed = bothNext, ...others] = [...ofGates, ...ofMovedTrunk];
@@ -25,7 +26,7 @@ export function reverifyingReportsAt(
   }
   const ofIntegration = [...ofGates, ...ofMovedTrunk];
   if (!isUnheldRoundBesideChecks(state) || !isUnheldRoundAwaited(state)) return ofIntegration;
-  const ofEntry = lastGatesReportsAt(turn, state.unheld.ask, commit, trunk);
+  const ofEntry = lastGatesReportsAt(turn, state.unheld.ask, move);
   return turn % 2 === 0 ? [...ofIntegration, ...ofEntry] : [...ofEntry, ...ofIntegration];
 }
 

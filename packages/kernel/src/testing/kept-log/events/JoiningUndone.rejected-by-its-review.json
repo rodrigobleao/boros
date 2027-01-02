@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "id": "order-dates-event-06",
+    "organization": "example-org",
+    "project": "shop",
+    "actor": {
+      "kind": "system"
+    },
+    "stream": "order-dates",
+    "sequence": 6,
+    "causedBy": "order-dates-command-06",
+    "occurredAt": 1767400360000
+  },
+  "body": {
+    "type": "JoiningUndone",
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "from": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "onto": "dddddddddddddddddddddddddddddddddddddddd",
+    "refusal": {
+      "kind": "review",
+      "findings": [
+        {
+          "path": "src/orders/list.ts",
+          "line": 14,
+          "problem": "The order date is read before the line that the trunk added sets it.",
+          "evidence": "The list shows no date for the first order."
+        }
+      ]
+    }
+  }
+}

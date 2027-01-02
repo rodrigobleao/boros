@@ -1,0 +1,19 @@
+{
+  "type": "ReportReview",
+  "ask": 9,
+  "outcome": {
+    "kind": "approved"
+  },
+  "changeRead": {
+    "kind": "joined_places"
+  },
+  "usage": {
+    "inputTokens": 900,
+    "cacheWriteTokens": 200,
+    "cacheReadTokens": 3100,
+    "outputTokens": 240,
+    "costMicroUsd": 17000,
+    "durationMs": 41000,
+    "turns": 4
+  }
+}

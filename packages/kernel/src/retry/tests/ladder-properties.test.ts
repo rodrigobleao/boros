@@ -6,6 +6,7 @@ import { type Policy, PolicySchema } from "../../policy/policy.ts";
 import { plannerOf } from "../../policy/routing.ts";
 import type { StreamCommand } from "../../state/commands.ts";
 import { type StreamEvent, StreamEventSchema } from "../../state/events.ts";
+import { copyWhyJoiningWasRefused } from "../../state/evolution.ts";
 import type { Progress } from "../../state/progress.ts";
 import { isOver, type StreamState } from "../../state/state.ts";
 import { choices, plan, policy, policyWithLadderSoonAtItsEnd, route } from "../../testing/arbitraries.ts";
@@ -241,11 +242,10 @@ function gatesDecidedBefore(turn: Turn, limits: Policy, attempts: Attempts): Str
   if (command.type !== "ReportGates" || command.outcome.kind !== "failed") return undefined;
   if (events[0]?.type !== "GatesFailed") return undefined;
   const { gate, detail } = command.outcome;
-  if (state.status === "verifying" || state.status === "checking") {
-    const kind = state.status === "verifying" ? "gate_failed" : "change_refused";
-    return before(state, limits, { kind, gate, detail }, attempts);
-  }
-  if (state.status !== "reverifying") return undefined;
+  if (state.status !== "verifying" && state.status !== "checking" && state.status !== "reverifying")
+    return undefined;
+  const kind = state.status === "verifying" ? "gate_failed" : "change_refused";
+  if (events[0].purpose !== "integration") return before(state, limits, { kind, gate, detail }, attempts);
   const broken = { kind: "broken_after_rebase", gate, detail } as const;
   return before(state, limits, broken, { ...attempts, reason: "broken_after_rebase" });
 }
@@ -265,7 +265,7 @@ function decidedBefore(turn: Turn, limits: Policy): StreamEvent[] | undefined {
   }
   if (command.type === "ReportGates") return gatesDecidedBefore(turn, limits, attempts);
   if (command.type === "ReportIntegration" && command.outcome.kind === "conflict") {
-    return before(state, limits, command.outcome, attempts);
+    return before(state, limits, { ...command.outcome, ...copyWhyJoiningWasRefused(state) }, attempts);
   }
   if (
     command.type === "ReportReview" &&
@@ -289,7 +289,7 @@ describe("the ladder, under a policy that names nothing new and plans nothing ag
         const old = asBefore(limits);
         for (const turn of walk(steps, old, picks, true)) {
           const expected = decidedBefore(turn, old);
-          if (expected === undefined) continue;
+          if (expected === undefined || turn.events.at(-1)?.type === "JoiningUndone") continue;
           const decided = turn.events.slice(-expected.length);
           const comparable = decided.map((event) => ({ ...event, causeLiesIn: undefined }));
           expect(

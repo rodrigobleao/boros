@@ -3,15 +3,17 @@ import { FIRST_ATTEMPT } from "../plan/plan.ts";
 import type { StepFailure } from "../plan/run.ts";
 import type { StreamEvent } from "../state/events.ts";
 import { isEventOfRemoteChecks } from "../state/events-beside-work.ts";
-import { type EventOf, from, holdOf, inconsistent, isIn, towardsTheTrunk } from "../state/evolution.ts";
+import { EVENTS_OF_JOINED_CLASH, isEventOfJoinedClash } from "../state/events-trunk.ts";
+import { type EventOf, from, holdOf, inconsistent, isIn } from "../state/evolution.ts";
 import { afterRequestCalledInvalid } from "../state/invalid-request.ts";
 import { forgetRefusalsOfStep } from "../state/movement.ts";
 import { keepStateOfOpenedStream } from "../state/processes-ended.ts";
-import { progressWithoutStatusFields, WITH_NO_SESSION_BEFORE } from "../state/progress.ts";
+import { progressWithoutStatusFields } from "../state/progress.ts";
 import type { StreamState } from "../state/state.ts";
 import { afterEntry, afterTrunkRead, isTrunkRead } from "../state/trunk.ts";
 import { afterAnalyst, EVENTS_THAT_ASK_AN_ANALYST, isAnalystEvent } from "./evolve-analyst.ts";
 import { afterGates, afterStreamRebased, keepStateAwaitingRemoteChecks } from "./evolve-gates.ts";
+import { afterEventOfJoinedClash } from "./evolve-joined-clash.ts";
 import { afterRung } from "./evolve-ladder.ts";
 import { afterMendWent, afterShortMendOpened } from "./evolve-mend.ts";
 import { afterPlaceGiven, afterPlaceTakenAgain, afterToldToGivePlace } from "./evolve-place.ts";
@@ -22,7 +24,7 @@ import {
   afterPlanned,
   afterPlanningStarted,
 } from "./evolve-planning.ts";
-import { afterReview } from "./evolve-review.ts";
+import { afterChangeAssessed, afterReview } from "./evolve-review.ts";
 import {
   afterAuthorizationHeld,
   afterAuthorized,
@@ -81,31 +83,6 @@ function afterStepSealed(state: StreamState, event: EventOf<"StepSealed">): Stre
   });
 }
 
-/**
- * A change that needs a review goes to its reviewer. Any other goes to the trunk. Either way the
- * stream keeps what the change was found to be, for whoever lets it in afterwards.
- */
-function afterChangeAssessed(state: StreamState, event: EventOf<"ChangeAssessed">): StreamState {
-  return from(state, "assessing", event, (before) => {
-    const assessing = { ...before, assessed: { tier: event.tier, judges: event.judges } };
-    if (!event.reviewer) return towardsTheTrunk(assessing);
-    return {
-      ...progressWithoutStatusFields(assessing),
-      status: "reviewing",
-      head: assessing.head,
-      tier: event.tier,
-      because: event.because,
-      judges: event.judges,
-      reviewer: event.reviewer,
-      standsInFor: undefined,
-      reviewRound: assessing.reviewRound + 1,
-      failures: 0,
-      hold: undefined,
-      ...WITH_NO_SESSION_BEFORE,
-    };
-  });
-}
-
 /** The failures that put a committed change on top of a trunk that moved: what comes of them, nobody read yet. */
 const ON_A_MOVED_TRUNK: ReadonlySet<StepFailure["kind"]> = new Set(["conflict", "broken_after_rebase"]);
 
@@ -143,6 +120,7 @@ function afterRetryGranted(state: StreamState, event: EventOf<"StepRetryGranted"
 function applied(state: StreamState, event: StreamEvent): StreamState {
   if (isTrunkRead(event)) return afterTrunkRead(state, event);
   if (isAnalystEvent(event)) return afterAnalyst(state, event);
+  if (isEventOfJoinedClash(event)) return afterEventOfJoinedClash(state, event);
   if (isEventOfRemoteChecks(event)) return keepStateAwaitingRemoteChecks(state, event);
   switch (event.type) {
     case "StreamOpened":
@@ -293,6 +271,7 @@ const ASKS: ReadonlySet<StreamEvent["type"]> = new Set([
   "EntryGatesAwaited",
   "OwedRoundAwaited",
   "StreamRebased",
+  ...EVENTS_OF_JOINED_CLASH,
   "StreamResumed",
   "StreamAuthorized",
   "AuthorizationHeld",

@@ -10,11 +10,12 @@ import {
   type TurnOfEntries,
   turnsOfEntries,
 } from "../../testing/trunk-of-batches.ts";
-import { commitNumber } from "../../testing/walk.ts";
+import { commitNumber, instantAt } from "../../testing/walk.ts";
 import { chooseNextOfEntryBatch, type KnownOfEntryBatch, KnownOfEntryBatchSchema } from "../entry-batch.ts";
 import { linesOfStreamsReadyToEnter } from "../entry-line.ts";
 
 const SHOP = originNamed("acme", "shop");
+const NOW = instantAt(100);
 const TURNS_THAT_EMPTY_LINE = 500;
 
 function walkBatches(number: number, chosen: readonly TurnOfEntries[]): TrunkOfBatches {
@@ -68,7 +69,7 @@ const realLines = fc
     const streams = instants.map((instant, index) =>
       tellStreamAt(TEST_POLICY, streamWithoutEvents(`s${index}`, SHOP), instant, ...readyToEnter),
     );
-    return linesOfStreamsReadyToEnter(streams, new Set(underWay), new Set(), new Set(urgent));
+    return linesOfStreamsReadyToEnter(streams, NOW, new Set(underWay), new Set(), new Set(urgent));
   });
 
 describe("streams that enter the trunk in batches", () => {

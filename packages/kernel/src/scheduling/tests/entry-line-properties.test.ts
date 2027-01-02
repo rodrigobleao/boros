@@ -2,7 +2,8 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Policy } from "../../policy/policy.ts";
 import type { StreamCommand } from "../../state/commands.ts";
-import type { StreamState } from "../../state/state.ts";
+import { isJoiningBeingRead } from "../../state/evolution.ts";
+import { hasReadingGivenPlace, type StreamState } from "../../state/state.ts";
 import { policy } from "../../testing/arbitraries.ts";
 import {
   applyCommandAt,
@@ -12,7 +13,7 @@ import {
   tellStreamAt,
 } from "../../testing/streams-with-logs.ts";
 import { passed, ran, sealed, start } from "../../testing/telling.ts";
-import { answers, askOf, steering } from "../../testing/walk.ts";
+import { answers, askOf, instantAt, steering } from "../../testing/walk.ts";
 import { SOME_PLAN } from "../../testing/walk-examples.ts";
 import { type EntryLine, linesOfStreamsReadyToEnter } from "../entry-line.ts";
 
@@ -32,6 +33,7 @@ type Walker = {
   stream: StreamKeptWithLog;
   readyAt: number;
   integrationBegan: boolean;
+  wereJoinedPlacesReadSince: boolean;
   integrationIsUnderWay: boolean;
   isWaitingOutsideLine: boolean;
   isBackAfterWait: boolean;
@@ -45,10 +47,22 @@ type Seen = {
   sameInstant: number;
   begunLaterByTheClockThanOneBehind: number;
   backBehindOneThatBeganMeanwhile: number;
+  enteredWhileReviewWaited: number;
+  turnHadBackFromOneThatBeganMeanwhile: number;
 };
 
 const READY: readonly StreamState["status"][] = ["integrating", "reverifying", "proving"];
-const isReady = ({ status }: StreamState) => READY.includes(status);
+const isReady = (state: StreamState) => READY.includes(state.status) || isJoiningBeingRead(state);
+
+const TURNS_MORE_THAT_A_HOLD_LASTS = 30;
+const instantOfLineAt = (turn: number) => instantAt(Math.max(turn - TURNS_MORE_THAT_A_HOLD_LASTS, 0));
+
+function isReviewOfJoiningWaitingAt(state: StreamState, turn: number): boolean {
+  if (!isJoiningBeingRead(state)) return false;
+  return (
+    hasReadingGivenPlace(state) || (state.hold !== undefined && state.hold.until > instantOfLineAt(turn))
+  );
+}
 
 const countOneMore = (counts: Record<string, number>, name = "nothing") => {
   counts[name] = (counts[name] ?? 0) + 1;
@@ -64,6 +78,7 @@ function openWalkers(ofEachProject: number, limits: Policy): Walker[] {
         stream,
         readyAt: 0,
         integrationBegan: false,
+        wereJoinedPlacesReadSince: false,
         integrationIsUnderWay: false,
         isWaitingOutsideLine: false,
         isBackAfterWait: false,
@@ -91,7 +106,9 @@ function tellWalker(
     const last = happened.at(-1);
     countOneMore(seen.left, last?.type === "StreamParked" ? last.reason : last?.type);
     walker.integrationBegan = false;
+    walker.wereJoinedPlacesReadSince = false;
   }
+  if (happened.some(({ type }) => type === "JoinedReviewAsked")) walker.wereJoinedPlacesReadSince = true;
   if ("ask" in command || !isReady(after.state)) {
     walker.integrationIsUnderWay = false;
     walker.isBackAfterWait = false;
@@ -111,15 +128,23 @@ function goOutsideLineOrComeBack(walker: Walker, choice: number): boolean {
   return true;
 }
 
+function isJoinedOrPutOff(command: StreamCommand): boolean {
+  if (command.type === "ReportIntegration") return command.outcome.kind === "joined";
+  return command.type === "ReportReview" && command.outcome.kind === "postponed";
+}
+
 function commandFor({ stream, integrationIsUnderWay }: Walker, turn: number, choice: number) {
   const { state } = stream;
   const [kind, rest] = [choice % 8, Math.floor(choice / 8)];
-  const steered = state.status === "parked" || kind === 7 || (state.status === "reverifying" && kind > 4);
+  const steered = state.status === "parked" || kind === 7 || (state.status === "reverifying" && kind > 5);
   if (steered) return steering()[rest % steering().length];
-  if (isReady(state) && !integrationIsUnderWay) return undefined;
+  if (isReady(state) && !isJoiningBeingRead(state) && !integrationIsUnderWay) return undefined;
   const failed: StreamCommand = { type: "ReportEffectFailure", ask: askOf(state), why: "no answer" };
   const options = [...answers(state, turn), ...(isReady(state) ? [failed] : [])];
-  return kind < 4 ? options[0] : options[rest % options.length];
+  const mayLeadToReviewThatWaits = state.status === "integrating" || isJoiningBeingRead(state);
+  const leadsToReviewThatWaits =
+    mayLeadToReviewThatWaits && kind > 1 && kind < 5 ? options.find(isJoinedOrPutOff) : undefined;
+  return leadsToReviewThatWaits ?? (kind < 4 ? options[0] : options[rest % options.length]);
 }
 
 function expectLineOfProject(line: EntryLine, ofProject: readonly Walker[], seen: Seen): void {
@@ -146,20 +171,26 @@ function expectOneEntryAtATime(
   walkers: readonly Walker[],
   lines: readonly EntryLine[],
   origin: ProjectOrigin,
+  turn: number,
   seen: Seen,
 ): void {
-  const ofProject = walkers.filter(
-    ({ stream, isWaitingOutsideLine }) => stream.origin === origin && !isWaitingOutsideLine,
-  );
+  const walkersOfProject = walkers.filter(({ stream }) => stream.origin === origin);
+  const isAside = ({ stream }: Walker) => isReviewOfJoiningWaitingAt(stream.state, turn);
+  const ofProject = walkersOfProject.filter((each) => !each.isWaitingOutsideLine && !isAside(each));
   const ready = ofProject.filter(({ stream }) => isReady(stream.state)).map(({ stream }) => stream.id);
   const linesOfProject = lines.filter(
     ({ organization, project }) => organization === origin.organization && project === origin.project,
   );
   expect(linesOfProject).toHaveLength(ready.length > 0 ? 1 : 0);
   expect(linesOfProject.flatMap(({ first, behind }) => [first, ...behind]).sort()).toEqual(ready.sort());
-  const begun = ofProject.filter(({ integrationBegan }) => integrationBegan).map(({ stream }) => stream.id);
-  expect(begun.length).toBeLessThanOrEqual(1);
-  expect(linesOfProject.map(({ first }) => first)).toEqual(expect.arrayContaining(begun));
+  const begun = ofProject.filter(({ integrationBegan }) => integrationBegan);
+  const withPlacesRead = begun.filter(({ wereJoinedPlacesReadSince }) => wereJoinedPlacesReadSince);
+  expect(begun.length - withPlacesRead.length).toBeLessThanOrEqual(1);
+  const mayLead = (withPlacesRead.length > 0 ? withPlacesRead : begun).map(({ stream }) => stream.id);
+  if (mayLead.length > 0) expect(mayLead).toContain(linesOfProject[0]?.first);
+  if (begun.length > 1) seen.turnHadBackFromOneThatBeganMeanwhile += 1;
+  if (begun.length > 0 && walkersOfProject.some((each) => each.integrationBegan && isAside(each)))
+    seen.enteredWhileReviewWaited += 1;
   for (const line of linesOfProject) expectLineOfProject(line, ofProject, seen);
 }
 
@@ -179,10 +210,10 @@ function walkTogether(ofEachProject: number, limits: Policy, picks: readonly Pic
     const back = idsOf(walkers.filter(({ isBackAfterWait }) => isBackAfterWait));
     const inLine = walkers.filter(({ isWaitingOutsideLine }) => !isWaitingOutsideLine);
     const streams = inLine.map(({ stream }) => stream);
-    const lines = linesOfStreamsReadyToEnter(streams, underWay, back);
+    const lines = linesOfStreamsReadyToEnter(streams, instantOfLineAt(turn), underWay, back);
     const walker = walkers[who % walkers.length];
     if (!walker) return;
-    expectOneEntryAtATime(walkers, lines, walker.stream.origin, seen);
+    expectOneEntryAtATime(walkers, lines, walker.stream.origin, turn, seen);
     if (goOutsideLineOrComeBack(walker, choice)) return;
     const lineItLeads = lines.find(({ first }) => first === walker.stream.id);
     const command = commandFor(walker, turn, choice);
@@ -206,7 +237,7 @@ const picks = fc.array(
 );
 
 describe("several streams of several projects, of which only the first of each line has its integration carried out", () => {
-  it("never have two integrations of one project carried out or checked at the same time, and none that began is overtaken", async () => {
+  it("never have two integrations of one project carried out or checked at the same time, and none that began is overtaken, but by one that began before it and whose review waited", async () => {
     const seen: Seen = {
       joined: {},
       left: {},
@@ -215,6 +246,8 @@ describe("several streams of several projects, of which only the first of each l
       sameInstant: 0,
       begunLaterByTheClockThanOneBehind: 0,
       backBehindOneThatBeganMeanwhile: 0,
+      enteredWhileReviewWaited: 0,
+      turnHadBackFromOneThatBeganMeanwhile: 0,
     };
     await fc.assert(
       fc.property(fc.integer({ min: 2, max: 4 }), policy, picks, (ofEachProject, limits, chosen) =>
@@ -236,5 +269,7 @@ describe("several streams of several projects, of which only the first of each l
     expect(seen.sameInstant).toBeGreaterThan(0);
     expect(seen.begunLaterByTheClockThanOneBehind).toBeGreaterThan(0);
     expect(seen.backBehindOneThatBeganMeanwhile).toBeGreaterThan(0);
+    expect(seen.enteredWhileReviewWaited).toBeGreaterThan(0);
+    expect(seen.turnHadBackFromOneThatBeganMeanwhile).toBeGreaterThan(0);
   });
 });

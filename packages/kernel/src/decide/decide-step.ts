@@ -20,7 +20,7 @@ import {
   type StateIn,
 } from "../state/decision.ts";
 import type { StreamEvent } from "../state/events.ts";
-import { findChecksAwaitedBy } from "../state/evolution.ts";
+import { findChecksAwaitedBy, isJoiningJudgedByGates } from "../state/evolution.ts";
 import { putOffOrParkInvalidRequest } from "../state/invalid-request.ts";
 import { isRoundOwed, type Progress } from "../state/progress.ts";
 import {
@@ -31,6 +31,7 @@ import {
   readOutsideCause,
 } from "../state/refused-round.ts";
 import type { StreamState } from "../state/state.ts";
+import { askReviewOfJoinedPlaces } from "./decide-joined-clash.ts";
 import { recordHowOpenMendWent } from "./decide-mend.ts";
 
 /**
@@ -223,6 +224,7 @@ export function onStepGates(state: StreamState, command: CommandOf<"ReportGates"
 export function onLocalGatesPassed(
   state: StreamState,
   { entryGatesNext, mendWent }: CommandOf<"ReportLocalGatesPassed">,
+  policy: Held,
 ): Decision {
   const isJudged = state.status === "verifying" || state.status === "reverifying";
   if (!isJudged || state.awaits === "checks") return reject(state, "stale_report");
@@ -230,6 +232,10 @@ export function onLocalGatesPassed(
   if (state.status === "verifying") return accept([...went, { type: "ChecksAwaited", purpose: "step" }]);
   const awaited: StreamEvent = { type: "ChecksAwaited", purpose: "integration" };
   const areBothNext = entryGatesNext && !isRoundOwed(state);
+  if (isJoiningJudgedByGates(state)) {
+    const next = areBothNext ? "checks_and_last_gates" : "checks";
+    return accept([askReviewOfJoinedPlaces(next, policy)]);
+  }
   return accept([...went, awaited, ...(areBothNext ? [{ type: "EntryGatesAwaited" } as const] : [])]);
 }
 
