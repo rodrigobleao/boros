@@ -46,7 +46,7 @@ describe("a gate whose start is refused because a folder leads elsewhere", () =>
     const gates = heldGates();
     const request = roundOfGates(folder, [gateOfNode("0"), countingGate()]);
     whyRefused = new PathLeadsElsewhere(REFUSAL);
-    const refused = { kind: "could_not_run", gate: "tests", detail: REFUSAL };
+    const refused = { kind: "could_not_run", gate: "tests", detail: REFUSAL, ranOutOfTime: false };
     expect(await gates.runRound(request)).toEqual({ ...refused, indexInRound: 0, times: [] });
 
     leaveEndOfGate(gates, request, { exitCode: 0, timedOut: false, tookMs: 900 });
@@ -68,6 +68,7 @@ describe("a gate whose start is refused because a folder leads elsewhere", () =>
       gate: "tests",
       detail: REFUSAL,
       indexInRound: 0,
+      ranOutOfTime: false,
       times: [],
     });
   });

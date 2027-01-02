@@ -1463,6 +1463,7 @@ A command that never ran, as those after the one that ended the round, has no ti
 The job of the command measures that time, in milliseconds and also when boros killed it at its limit, with a clock that does not jump when the time of the machine is set, and writes it in the result in the folder of the gate.
 So a round asked again answers the same times, and a gate that a boros that died had started has its whole time; a result that an older boros wrote has none, and its command is told without one.
 Nothing is decided by these times, and no event holds them.
+The answer of a round that ended at a gate that did not pass also says whether that gate was stopped at its time limit, by `ranOutOfTime`, and `runRoundOnThisMachine`, in `packages/application/src/installation/run-round-on-this-machine.ts`, then notes the round and the instant in the store as the last check of this machine that ran out of time, for the gates of a stream, those of the last of the streams that enter the trunk together, the trial of a short mend, the setup before a run and the rehearsal of a stopped queue: nothing of the work changes by it, no event holds it, a note that cannot be written is told as a trouble, and neither a check at the remote nor a run of an agent is ever noted.
 The port of the gates can be asked for more once a round ended at a gate that did not pass, by the operation `evidenceOfFailedGate`: its exit code, or why it has none, the first lines of what it printed, and whether it ran and failed or could not run.
 
 - The evidence knows more than the round, and may say otherwise: that a gate the round says failed could not run, or that one the round says could not run, as one that a signal ended or that went past its time limit and printed nothing, ran and failed.
@@ -3040,7 +3041,7 @@ The state of the places is how many are open, the last reading of the machine, s
 Each is one row that the next one replaces, and writing one leaves the other as it was.
 The round that is kept, noted again as after a crash, keeps its first instant, so that an old check does not look new.
 A fact that cannot be read is as one that was never kept.
-Nothing writes either of them yet.
+Nothing writes the state of the places yet; the check is written as "What a round of gates judges" says.
 The eighth is what an interview leaves, in a table of its own, `interviews`: an entry for each of its runs, one for its answer and one for its acceptance.
 It is not among the looks, since a row there is one run, written once, that the report and the summary count as a look, and each round of the daily reading and of the reading of issues reads them all, so it would load every command and every answer.
 An entry is only added: the same one kept twice is one, and another under a name that is taken changes nothing.

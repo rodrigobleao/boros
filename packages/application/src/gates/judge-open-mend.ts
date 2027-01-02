@@ -8,6 +8,7 @@ import {
 } from "@boros/kernel";
 import { WaitGivenUp } from "../agent/closing.ts";
 import { nameRoundOfWrongChanges } from "../agent/work.ts";
+import { runRoundOnThisMachine } from "../installation/run-round-on-this-machine.ts";
 import { stateOf } from "../log/history.ts";
 import { saidBy, subjectThatEnded } from "../log/troubles.ts";
 import type { Application, GateRequest, PendingEffect } from "../ports.ts";
@@ -41,7 +42,7 @@ function didRefuseForUnnoticedChange(evidence: GateEvidence | undefined): boolea
 }
 
 async function tryOpenMendHere(
-  app: Pick<Application, "workspaces" | "gates" | "policy">,
+  app: Pick<Application, "store" | "clock" | "workspaces" | "gates" | "policy" | "troubles">,
   project: ProjectConfig,
   pending: PendingEffect,
   { commit: since, lines }: OpenMend,
@@ -64,13 +65,13 @@ async function tryOpenMendHere(
     gates: [{ ...wrongChanges, certain: false }],
     environment: { ...request.environment, [VARIABLE_OF_WRONG_CHANGES]: JSON.stringify(asked) },
   };
-  if ((await app.gates.runRound(round)).kind === "passed") return { kind: "short" };
+  if ((await runRoundOnThisMachine(app, round)).kind === "passed") return { kind: "short" };
   const evidence = await app.gates.evidenceOfFailedGate(round);
   return didRefuseForUnnoticedChange(evidence) ? STILL_UNNOTICED : COULD_NOT_BE_TRIED;
 }
 
 export async function judgeOpenMend(
-  app: Pick<Application, "store" | "workspaces" | "gates" | "policy" | "troubles">,
+  app: Pick<Application, "store" | "clock" | "workspaces" | "gates" | "policy" | "troubles">,
   project: ProjectConfig,
   pending: PendingEffect,
   judged: JudgedByGates,

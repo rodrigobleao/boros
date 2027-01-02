@@ -30,7 +30,10 @@ export type OnGate = (
   request: GateRequest,
 ) => FakeGate;
 
-export type ScriptedRound = (GateOutcome | (OutcomeOfGateNotPassed & { readonly indexInRound: number })) & {
+export type ScriptedRound = (
+  | Extract<GateOutcome, { kind: "passed" }>
+  | (OutcomeOfGateNotPassed & { readonly indexInRound?: number; readonly ranOutOfTime?: boolean })
+) & {
   readonly times?: readonly TimeOfGate[];
 };
 
@@ -55,12 +58,9 @@ function completeEndingOfScriptedRound({ gates }: GateRequest, scripted: Scripte
   if (scripted.kind === "passed") {
     return { ...scripted, times: scripted.times ?? timesOfScriptedGates(gates) };
   }
-  const indexInRound =
-    "indexInRound" in scripted
-      ? scripted.indexInRound
-      : gates.findIndex(({ name }) => name === scripted.gate);
+  const indexInRound = scripted.indexInRound ?? gates.findIndex(({ name }) => name === scripted.gate);
   const times = scripted.times ?? timesOfScriptedGates(gates.slice(0, indexInRound + 1));
-  return { ...scripted, indexInRound, times };
+  return { ...scripted, indexInRound, ranOutOfTime: scripted.ranOutOfTime ?? false, times };
 }
 
 function variablesSeenByGate(
@@ -193,7 +193,9 @@ export class RememberedGates {
         this.kept.get(place)?.ended ?? onGate(gate, variablesSeenByGate(request, gate, place), request);
       this.kept.set(place, { asked, ended });
       times.push(timeOfFakeGate(gate, indexInRound, ended));
-      if (ended.kind !== "passed") return { ...outcomeOfFakeGateNotPassed(gate, ended), indexInRound, times };
+      if (ended.kind === "passed") continue;
+      const ranOutOfTime = ended.kind === "lasted";
+      return { ...outcomeOfFakeGateNotPassed(gate, ended), indexInRound, ranOutOfTime, times };
     }
     return { kind: "passed", times };
   }

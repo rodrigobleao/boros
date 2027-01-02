@@ -130,6 +130,7 @@ describe("the gates of a data folder", () => {
         gate: "lint",
         detail: `${join(dataDir, named)}: take away what is there and put the folder back, or, if you moved a folder above it, remove ${fileOfKnownPlace(dataDir, join(dataDir, moved))} and start boros again. boros made a real folder there and a command may write in it, but what is there now is no folder or leads elsewhere, so no command is started.`,
         indexInRound: 0,
+        ranOutOfTime: false,
         times: [],
       });
     },

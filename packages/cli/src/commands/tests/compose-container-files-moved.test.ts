@@ -65,6 +65,7 @@ it.each([
       gate: "lint",
       detail: expect.stringMatching(/: take away what is there and .*, so no command is started\.$/),
       indexInRound: 0,
+      ranOutOfTime: false,
       times: [],
     });
     expect(await askForRoundInContainer()).toMatchObject({

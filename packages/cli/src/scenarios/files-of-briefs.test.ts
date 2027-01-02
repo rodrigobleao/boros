@@ -28,6 +28,11 @@ const TROUBLE_OF_A_MISSING_MODEL_TOLD_AFTER_EVERY_RUN = [
   nameWords("pathPatternSchemaOf", "packages/kernel/src/plan/path-pattern.ts"),
   nameWords("OutsideTriesSchema", "packages/kernel/src/policy/outside-tries.ts"),
 ];
+const TROUBLE_OF_A_ROUND_OUT_OF_TIME_THAT_COULD_NOT_BE_NOTED = [
+  nameWords("SUBJECT_OF_NOTE", inApplication("installation/run-round-on-this-machine")),
+  nameWords("noteRoundOutOfTime", inApplication("installation/run-round-on-this-machine")),
+  nameWords("describeFailureToRecord", inApplication("log/troubles")),
+];
 const REFUSAL_OF_THE_PLAN_THAT_CAME_BACK = [
   nameWords("NO_PLAN", inApplication("planning/carry-out-planning")),
   nameWords("planOf", inApplication("planning/carry-out-planning")),
@@ -79,6 +84,7 @@ const FOLLOWED: Readonly<Record<keyof typeof FILES_OF_EACH_BRIEF, FollowedWork>>
     askedBy: inApplication("runs/carry-out-run"),
     reachedAndToldToNoAgent: [
       ...REFUSAL_TO_START_A_RUN_TOLD_TO_END,
+      ...TROUBLE_OF_A_ROUND_OUT_OF_TIME_THAT_COULD_NOT_BE_NOTED,
       ...MARK_OF_A_KEY_TOLD_ONLY_THROUGH_THE_LOG,
     ],
   },

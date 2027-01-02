@@ -8,7 +8,9 @@ import {
 } from "@boros/kernel";
 import { passOverWaitGivenUp, WaitGivenUp } from "../agent/closing.ts";
 import { type GiveUpIfPaused, giveUpLongWaitsOnPause, giveUpWhen } from "../agent/waits-under-pause.ts";
+import type { GateRunner } from "../gates/gate-runner.ts";
 import type { DiskReading } from "../installation/disk.ts";
+import { runRoundOnThisMachine } from "../installation/run-round-on-this-machine.ts";
 import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { stoppedOf } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
@@ -117,11 +119,19 @@ function keepInstantOfRehearsalNotPassed(app: Application, queue: QueueUnderRehe
   return replaceStandingStop(app, queue, async () => ({ lastRehearsalNotPassedAt: app.clock.now() }));
 }
 
+function noteRoundsOutOfTime(app: Application): GateRunner {
+  return {
+    runRound: (request) => runRoundOnThisMachine(app, request),
+    evidenceOfFailedGate: (request) => app.gates.evidenceOfFailedGate(request),
+    forgetRound: (ref) => app.gates.forgetRound(ref),
+  };
+}
+
 async function rehearseTrunkInTurn(app: Application, project: ProjectConfig): Promise<RehearsalInTurn> {
   const turn = await app.rehearsalTurns.take();
   if (turn.status === "held") return { kind: "turn_held" };
   try {
-    return await rehearseTrunk(app, project);
+    return await rehearseTrunk({ ...app, gates: noteRoundsOutOfTime(app) }, project);
   } finally {
     turn.release();
   }

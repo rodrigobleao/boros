@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type GateRequest, GateSpecSchema } from "@boros/application";
-import { RESULT_FILE } from "@boros/jobs";
+import { OUTPUT_FILE, RESULT_FILE } from "@boros/jobs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandGates } from "../command-gates.ts";
 import { ASKED_FILE, nameFolderOfGate, writeWhatGateIsAsked } from "../gate-folder.ts";
@@ -60,6 +60,7 @@ describe("how long the gates of a round took", () => {
       gate: "empty",
       detail: "The gate has no command.",
       indexInRound: 1,
+      ranOutOfTime: false,
       times: [{ gate: "tests", indexInRound: 0, tookMs: 900, limitMs: 1_000 }],
     });
   });
@@ -81,5 +82,52 @@ describe("how long the gates of a round took", () => {
     expect(tookMs).toEqual(expect.any(Number));
     expect(times).toEqual([{ gate: "tests", indexInRound: 0, tookMs, limitMs: 20_000 }]);
     expect((await askedFirst).times).toEqual(times);
+  });
+});
+
+describe("whether the gate that ended a round was stopped at its limit, read from what its job left", () => {
+  const TIMED_OUT = { exitCode: null, timedOut: true };
+  it.each([
+    { how: "printed and lasted", result: TIMED_OUT, printed: "at it", kind: "failed", ranOutOfTime: true },
+    { how: "lasted in silence", result: TIMED_OUT, printed: "", kind: "could_not_run", ranOutOfTime: true },
+    {
+      how: "ended well just past it",
+      result: { exitCode: 0, timedOut: true },
+      printed: "done",
+      kind: "failed",
+      ranOutOfTime: true,
+    },
+    {
+      how: "judges no work and lasted",
+      result: TIMED_OUT,
+      printed: "at it",
+      judgesNoWork: true,
+      kind: "could_not_run",
+      ranOutOfTime: true,
+    },
+    {
+      how: "refused the work",
+      result: { exitCode: 1, timedOut: false },
+      printed: "stopped after 1000 ms",
+      kind: "failed",
+      ranOutOfTime: false,
+    },
+    {
+      how: "was ended by a signal",
+      result: { exitCode: null, timedOut: false },
+      printed: "",
+      kind: "could_not_run",
+      ranOutOfTime: false,
+    },
+  ])("is $ranOutOfTime of one that $how, each time", async (left) => {
+    const gate = { ...gateOfNode("0", 1_000), judgesNoWork: left.judgesNoWork ?? false };
+    const request = { ...roundOfGates(folder, []), gates: [gate] };
+    leaveResultsOfGates(request, [left.result]);
+    const folderOfGate = join(borosStartedAgain().folderOf(request.ref), nameFolderOfGate(1, gate));
+    writeFileSync(join(folderOfGate, OUTPUT_FILE), left.printed);
+
+    const first = await borosStartedAgain().runRound(request);
+    expect(first).toMatchObject({ kind: left.kind, ranOutOfTime: left.ranOutOfTime });
+    expect(await borosStartedAgain().runRound(request)).toEqual(first);
   });
 });

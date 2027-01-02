@@ -6,6 +6,7 @@ import {
   type IntegrationOutcome,
   type StreamId,
 } from "@boros/kernel";
+import { runRoundOnThisMachine } from "../installation/run-round-on-this-machine.ts";
 import { stateOf } from "../log/history.ts";
 import type { PutOnTrunkOutcome } from "../merge/way-onto-trunk.ts";
 import type { Application, PendingEffect, StoredEvent } from "../ports.ts";
@@ -99,20 +100,20 @@ export async function readHeadForUnheldGates(
 }
 
 export async function judgeHeadByUnheldGates(
-  app: Pick<Application, "workspaces" | "gates">,
+  app: Pick<Application, "store" | "clock" | "workspaces" | "gates" | "troubles">,
   project: ProjectConfig,
   { stream, id }: PendingEffect,
   commit: CommitId,
 ): Promise<GateOutcome> {
   const path = await app.workspaces.export(project, stream, commit);
   const request = requestUnheldGatesInCopy(project, { ref: { stream, id }, workspace: { stream, path } });
-  const ending = await app.gates.runRound(request);
+  const ending = await runRoundOnThisMachine(app, request);
   if (ending.kind !== "passed") return withCertainty(ending, request.gates);
   return { kind: "passed", commit, gates: listUnheldGates(project).map(({ name }) => name) };
 }
 
 export async function carryOutEntryGates(
-  app: Pick<Application, "store" | "workspaces" | "gates" | "troubles">,
+  app: Pick<Application, "store" | "clock" | "workspaces" | "gates" | "troubles">,
   project: ProjectConfig,
   pending: PendingEffect,
 ): Promise<Answer> {

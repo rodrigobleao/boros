@@ -43,8 +43,8 @@ export type TimeOfGate = {
 };
 
 export type EndingOfRound = (
-  | Extract<GateOutcome, { kind: "passed" }>
-  | (OutcomeOfGateNotPassed & { readonly indexInRound: number })
+  | (Extract<GateOutcome, { kind: "passed" }> & { readonly ranOutOfTime?: never })
+  | (OutcomeOfGateNotPassed & { readonly indexInRound: number; readonly ranOutOfTime: boolean })
 ) & { readonly times: readonly TimeOfGate[] };
 
 export class RoundCutShort extends Error {}

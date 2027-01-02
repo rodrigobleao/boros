@@ -7,6 +7,7 @@ import { describeEvidenceOfGates } from "./gate-evidence-contract.ts";
 import { describeTimesOfGates } from "./gate-times-contract.ts";
 import { describeGatesThatCouldNotRun } from "./gates-could-not-run-contract.ts";
 import { describeGatesOfLostRun } from "./gates-of-lost-run-contract.ts";
+import { describeGatesOutOfTime } from "./gates-out-of-time-contract.ts";
 import { describeGatesThatPrintKeys } from "./gates-print-keys-contract.ts";
 import { LIMIT_WITH_TIME_TO_PRINT_MS, sameEndingWithAnyTimes } from "./gates-under-test.ts";
 import { describeGatesWithWaiterHeldUp } from "./gates-waiter-held-up-contract.ts";
@@ -258,4 +259,5 @@ export function describeGateRunner(name: string, make: () => GatesUnderTest | Pr
   describeTimesOfGates(name, make);
   describeGatesWithWaiterHeldUp(name, make);
   describeGatesOfLostRun(name, make);
+  describeGatesOutOfTime(name, make);
 }

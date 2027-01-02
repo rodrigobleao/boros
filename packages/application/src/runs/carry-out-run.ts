@@ -19,6 +19,7 @@ import { isCurrentTrunkNeeded, readWorkPutOnNewerTrunk } from "../briefs/newer-t
 import { keepBeginningOfDetail } from "../gates/carry-out-gates.ts";
 import { listHeldGates, requestSetupOfWorkspace } from "../gates/gate-request.ts";
 import { readJudgeOfRefusedChange, readWholeChangeRefusedOnceSealed } from "../gates/refused-whole.ts";
+import { runRoundOnThisMachine } from "../installation/run-round-on-this-machine.ts";
 import { failedAttempts, findingsOwed, refusalsOf } from "../log/history.ts";
 import { logOf } from "../log/log.ts";
 import { findShortMendAnsweredByRun } from "../log/refused-change.ts";
@@ -66,7 +67,7 @@ function outcomeOf(app: Pick<Application, "clock" | "policy">, ending: RunEnding
 }
 
 async function runSetupOfWorkspace(
-  app: Pick<Application, "gates">,
+  app: Pick<Application, "gates" | "store" | "clock" | "troubles">,
   { project, pending, lostStarts }: RunToOpen,
   workspace: WorkspaceRef,
 ): Promise<GateFailure | undefined> {
@@ -75,7 +76,7 @@ async function runSetupOfWorkspace(
   // why: the round of the setup has the name of the run, so the answers from before the loss would be found and no command would run; held by "runs the setup again in the folder of a lost run, before its agent"
   const lostStartsOfItsRun = lostStarts.length;
   const gates = setup.gates.map((command) => ({ ...command, judgesNoWork: true, lostStartsOfItsRun }));
-  const outcome = await app.gates.runRound({ ...setup, gates });
+  const outcome = await runRoundOnThisMachine(app, { ...setup, gates });
   if (outcome.kind === "passed") return undefined;
   return { gate: outcome.gate, detail: keepBeginningOfDetail(outcome.detail) };
 }

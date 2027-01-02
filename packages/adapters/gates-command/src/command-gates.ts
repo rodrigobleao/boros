@@ -44,7 +44,7 @@ import {
   runInFoldersOfUnheldGate,
   subjectOfTemporaryFoldersOfRound,
 } from "./folders-of-unheld-gate.ts";
-import { outcomeUnlessGatePassed } from "./gate-ending.ts";
+import { outcomeUnlessGatePassed, refuseGateWithNoCommand } from "./gate-ending.ts";
 import { gatherEvidence } from "./gate-evidence.ts";
 import {
   ASKED_FILE,
@@ -224,8 +224,7 @@ export class CommandGates implements GateRunner {
     for (const [indexInRound, gate] of request.gates.entries()) {
       const dir = join(folder, nameFolderOfGate(indexInRound + 1, gate));
       const [program, ...args] = gate.command;
-      if (program === undefined)
-        return { kind: "failed", gate: gate.name, detail: "The gate has no command.", indexInRound, times };
+      if (program === undefined) return { ...refuseGateWithNoCommand(gate), indexInRound, times };
       refuseToStartOnceGivenUp(gate, isGivenUp);
       const command = { program, args, timeoutMs: gate.timeoutMs };
       const runGate = async () => {

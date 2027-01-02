@@ -6,6 +6,7 @@ import {
   readLinesNamedInRefusal,
 } from "@boros/kernel";
 import { listLinesThatHoldMarks } from "../briefs/marks-told.ts";
+import { runRoundOnThisMachine } from "../installation/run-round-on-this-machine.ts";
 import { wasSameWorkAskedAgain } from "../log/history.ts";
 import { areStepsInOneCommit } from "../log/steps-in-one-commit.ts";
 import { saidBy, subjectThatEnded } from "../log/troubles.ts";
@@ -111,7 +112,12 @@ export function cutDetailToReportLength<Unrefused extends Exclude<GateOutcome, G
 
 /** The refusal of a gate that the project says is certain is reported as one, so it is not asked again. */
 export function withCertainty(
-  { indexInRound, times: _times, ...notPassed }: Exclude<EndingOfRound, { kind: "passed" }>,
+  {
+    indexInRound,
+    ranOutOfTime: _ranOutOfTime,
+    times: _times,
+    ...notPassed
+  }: Exclude<EndingOfRound, { kind: "passed" }>,
   gates: readonly GateSpec[],
 ): GateOutcome {
   if (notPassed.kind !== "failed") return notPassed;
@@ -170,7 +176,7 @@ export async function carryOutGates(
     return { type: "ReportGates", outcome: { ...refused, detail } };
   }
   const request = await requestGatesOnCandidate(app, project, { ref, workspace }, taken);
-  const here = await app.gates.runRound(request);
+  const here = await runRoundOnThisMachine(app, request);
   if (here.kind !== "passed") {
     const outcome = withCertainty(here, request.gates);
     return { type: "ReportGates", outcome: cutDetailToReportLength(outcome) };

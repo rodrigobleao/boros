@@ -36,6 +36,7 @@ describe("what the last round before the trunk answers", () => {
       gate: "sandbox",
       detail,
       indexInRound: 1,
+      ranOutOfTime: false,
       times: [],
     });
     const refusal = bodies.find((body) => body.type === "GatesFailed");
@@ -52,6 +53,7 @@ describe("what the last round before the trunk answers", () => {
       gate: "sandbox",
       detail: NAMED_LINE,
       indexInRound: 1,
+      ranOutOfTime: false,
       times: [],
     });
     expect(bodies.at(-2)).toEqual({

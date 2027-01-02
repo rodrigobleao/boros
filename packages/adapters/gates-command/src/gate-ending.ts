@@ -9,6 +9,8 @@ const HIGHEST_SIGNAL_NUMBER = 31;
 
 const NOTHING_PRINTED = "It printed nothing.";
 
+type OutcomeWithItsTime = OutcomeOfGateNotPassed & { readonly ranOutOfTime: boolean };
+
 type EndingOfCommandThatRan = Extract<EndingOfGate, { kind: "exited" | "timed_out" }>;
 
 function isExitCodeOfSignal(exitCode: number): boolean {
@@ -54,32 +56,37 @@ function describeGateThatCouldNotRun(beginningOfItsOutput: string, words: string
   return `${words}\n${printed}`.slice(0, MAX_GATE_DETAIL_CHARS).trimEnd();
 }
 
+export function refuseGateWithNoCommand({ name }: GateSpec): OutcomeWithItsTime {
+  return { kind: "failed", gate: name, detail: "The gate has no command.", ranOutOfTime: false };
+}
+
 async function outcomeOfGateNotPassed(
   gate: GateOfRound,
   result: ExecResult,
   outputFile: string,
-): Promise<OutcomeOfGateNotPassed> {
+): Promise<OutcomeWithItsTime> {
   const ending = describeEnding(result);
+  const ranOutOfTime = ending.kind === "timed_out";
   const words = sayEndingInWords(gate, ending);
   if (gate.judgesNoWork || (await endingIfCommandRan(ending, outputFile)) === undefined) {
     const detail = describeGateThatCouldNotRun(await beginningOfOutput(outputFile), words);
-    return { kind: "could_not_run", gate: gate.name, detail };
+    return { kind: "could_not_run", gate: gate.name, detail, ranOutOfTime };
   }
   const detail = describeGateThatFailed(await endOfOutput(outputFile), words);
-  return { kind: "failed", gate: gate.name, detail };
+  return { kind: "failed", gate: gate.name, detail, ranOutOfTime };
 }
 
 export async function outcomeUnlessGatePassed(
   gate: GateOfRound,
   outputFile: string,
   runGate: () => Promise<ExecResult>,
-): Promise<OutcomeOfGateNotPassed | undefined> {
+): Promise<OutcomeWithItsTime | undefined> {
   try {
     const result = await runGate();
     return didGatePass(result) ? undefined : await outcomeOfGateNotPassed(gate, result, outputFile);
   } catch (failure) {
     if (!(failure instanceof PathLeadsElsewhere)) throw failure;
     const detail = failure.message.slice(0, MAX_GATE_DETAIL_CHARS);
-    return { kind: "could_not_run", gate: gate.name, detail };
+    return { kind: "could_not_run", gate: gate.name, detail, ranOutOfTime: false };
   }
 }

@@ -103,6 +103,7 @@ function refusalOf(name: string, place = name) {
     gate: "lint",
     detail: `${name}: put the folder back at ${place}, or, if you moved it, name its real path in the policy, or remove ${recordOf(name)} to keep the old name, and start boros again. It no longer leads there, as it did when boros first saw that name, so no command is started.`,
     indexInRound: 0,
+    ranOutOfTime: false,
     times: [],
   };
 }
