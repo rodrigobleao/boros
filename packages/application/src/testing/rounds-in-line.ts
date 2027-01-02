@@ -4,6 +4,7 @@ import type { ProjectConfig } from "../project/project.ts";
 import { workUntilTold } from "../service/front.ts";
 import { handNews } from "./beside-lasting-run.ts";
 import { PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
+import { NO_JOB_WAITS, tellOneJobWaitsBehindRunning } from "./checks.ts";
 import { handClock } from "./clocks.ts";
 import { ChecksAnsweredByHand, first, second, third } from "./entry-line.ts";
 import { type TestApplication, testApplication } from "./fakes.ts";
@@ -18,18 +19,29 @@ export const ONE_PLACE_IN_ORDER = PolicySchema.parse({ ...SENDS_IN_ORDER, maxCon
 
 export type JobsAtForge = JobsOfCommit["kind"] | "forge_away";
 
+function tellJobsOfKind(kind: JobsOfCommit["kind"], commit: CommitId): JobsOfCommit {
+  switch (kind) {
+    case "not_listed":
+      return { kind };
+    case "job_waits":
+      return tellOneJobWaitsBehindRunning(commit);
+    case "no_job_waits":
+      return NO_JOB_WAITS;
+  }
+}
+
 export class ForgeWithJobs extends ChecksAnsweredByHand {
   readonly jobsOf = new Map<StreamId, JobsAtForge>();
   readonly streamOf = new Map<CommitId, StreamId>();
   beforeJobsAreTold: () => Promise<void> | void = () => {};
 
   override async readJobsOfCommit(project: ProjectConfig, commit: CommitId): Promise<JobsOfCommit> {
-    const { kind } = await super.readJobsOfCommit(project, commit);
+    const jobs = await super.readJobsOfCommit(project, commit);
     await this.beforeJobsAreTold();
     const stream = this.streamOf.get(commit);
-    const told = (stream && this.jobsOf.get(stream)) ?? kind;
+    const told = stream && this.jobsOf.get(stream);
     if (told === "forge_away") throw new Error("The forge did not answer.");
-    return { kind: told };
+    return told === undefined ? jobs : tellJobsOfKind(told, commit);
   }
 
   streamsAskedForJobs(): (StreamId | undefined)[] {

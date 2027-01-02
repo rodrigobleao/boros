@@ -16,6 +16,7 @@ import {
   serveShopInOrder,
   shopWhoseTrunkBreaks,
   tell,
+  tellOneJobWaitsBehindRunning,
   testApplication,
   twoSteps,
   workAfter,
@@ -148,7 +149,7 @@ describe("boros status, of the rounds of remote checks that wait in boros to be 
     const app = testApplication(parts);
     breakTrunk(parts.world);
     await workOnRequests(app, books);
-    parts.checks.onJobs = () => ({ kind: "job_waits" });
+    parts.checks.onJobs = tellOneJobWaitsBehindRunning;
     await workOnRequests(app, maps, prices, third);
     await workAfter({ app, clock: parts.clock }, LOOK_MS);
     expect((await whereEachIs(app)).slice(1)).toEqual([

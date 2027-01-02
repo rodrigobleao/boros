@@ -50,6 +50,29 @@ function didCheckPass({ kind }: RanCheck): boolean {
   return kind === "ended-well" || kind === "starts-late";
 }
 
+function tellWhatJobDoes({ kind }: RanCheck, wasJudged: boolean): "waits" | "runs" | "ended" {
+  switch (kind) {
+    case "never-starts":
+      return "waits";
+    case "starts-late":
+      return wasJudged ? "ended" : "waits";
+    case "never-ends":
+      return "runs";
+    case "refuses-later":
+      return wasJudged ? "ended" : "runs";
+    case "ended-well":
+    case "refused":
+    case "not-judged":
+      return "ended";
+  }
+}
+
+export const NO_JOB_WAITS: JobsOfCommit = { kind: "no_job_waits", running: 0 };
+
+export function tellOneJobWaitsBehindRunning(commit: CommitId): JobsOfCommit {
+  return { kind: "job_waits", waiting: [{ id: `verify of ${commit}`, name: "verify" }], running: 1 };
+}
+
 function nameChecksWithoutEnd(checks: readonly RanCheck[]): string[] {
   const namesOf = (kind: RanCheck["kind"]) =>
     checks.filter((check) => check.kind === kind).map((check) => check.name);
@@ -105,6 +128,8 @@ export function tellOutcomeOfRanChecks(
   return { kind: "passed" };
 }
 
+type ListedJob = { readonly id: string; readonly check: RanCheck };
+
 /** Checks at a remote that exist only in memory: they say what a test tells them to, and write down what they were asked. */
 export class FakeChecks implements RemoteChecks {
   /** The commits that were judged, in order. */
@@ -114,7 +139,8 @@ export class FakeChecks implements RemoteChecks {
   earlierRunOfTrunk: (commit: CommitId) => Place | undefined = () => undefined;
   readonly askedForJobs: CommitId[] = [];
   onJobs: (commit: CommitId) => JobsOfCommit | undefined = () => undefined;
-  private readonly runs = new Map<CommitId, readonly RanCheck[]>();
+  private readonly runs = new Map<CommitId, readonly ListedJob[]>();
+  private jobsListed = 0;
   /** How many of the next questions are to be held, and the way to let each held one go. */
   private toHold = 0;
   private readonly held: (() => void)[] = [];
@@ -123,7 +149,11 @@ export class FakeChecks implements RemoteChecks {
 
   /** The remote ran these checks on a commit, none at all when the list is empty. */
   ran(commit: CommitId, checks: readonly RanCheck[]): void {
-    this.runs.set(commit, checks);
+    const listed = checks.map((check) => {
+      this.jobsListed += 1;
+      return { id: `job-${this.jobsListed}`, check };
+    });
+    this.runs.set(commit, listed);
   }
 
   /**
@@ -156,13 +186,13 @@ export class FakeChecks implements RemoteChecks {
   ): Promise<GateOutcome> {
     this.judged.push(commit);
     const letGo = this.holdQuestionIfAsked();
-    const runsOn = this.runs.get(commit)?.some(({ kind }) => CHECKS_UNENDED_AT_FIRST_LOOK.has(kind));
+    const runsOn = this.runs.get(commit)?.some(({ check }) => CHECKS_UNENDED_AT_FIRST_LOOK.has(check.kind));
     const neverAnswers = () => this.readingsToFail === Number.POSITIVE_INFINITY;
     if ((letGo || runsOn) && !neverAnswers()) await hearAnsweredLook?.();
     await letGo;
     if (neverAnswers()) throw remoteGaveNoAnswer(commit);
     this.readingsToFail = 0;
-    const checks = this.runs.get(commit);
+    const checks = this.runs.get(commit)?.map(({ check }) => check);
     const isPrintedTextNeeded = checks?.some((check) => isRefusing(check) || check.kind === "not-judged");
     if (this.isPrintedTextWithheld && isPrintedTextNeeded) throw remoteGaveNoAnswer(commit);
     const outcome =
@@ -197,12 +227,16 @@ export class FakeChecks implements RemoteChecks {
     }
     const told = this.onJobs(commit);
     if (told !== undefined) return told;
-    const checks = this.runs.get(commit);
-    if (checks?.length === 0) return { kind: "not_listed" };
+    const listed = this.runs.get(commit);
+    if (listed === undefined) return NO_JOB_WAITS;
+    if (listed.length === 0) return { kind: "not_listed" };
     const wasJudged = this.judged.includes(commit);
-    const doesJobWait = checks?.some(
-      ({ kind }) => kind === "never-starts" || (kind === "starts-late" && !wasJudged),
-    );
-    return { kind: doesJobWait ? "job_waits" : "no_job_waits" };
+    const jobsThat = (does: "waits" | "runs") =>
+      listed.filter(({ check }) => tellWhatJobDoes(check, wasJudged) === does);
+    const running = jobsThat("runs").length;
+    const [first, ...others] = jobsThat("waits").map(({ id, check }) => ({ id, name: gateOf(check) }));
+    return first === undefined
+      ? { kind: "no_job_waits", running }
+      : { kind: "job_waits", waiting: [first, ...others], running };
   }
 }

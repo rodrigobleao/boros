@@ -38,12 +38,13 @@ const readJobsListedAs = (check_runs: readonly Run[]) =>
 const ended = run("lint", "completed", "success", 1);
 const going = run("verify", "in_progress", null, 2);
 const queued = run("mutation", "queued", null, 3);
+const MUTATION_WAITS = { kind: "job_waits", waiting: [{ id: "3", name: "mutation" }], running: 0 };
 
 describe("what the jobs of a commit do now, asked of GitHub", () => {
   it("is asked in one call that changes nothing, with the secret that the credential program hands over", async () => {
     const { jobs, asked, pause } = askWhatJobsDo(() => Response.json({ check_runs: [queued] }));
 
-    expect(await jobs).toStrictEqual({ kind: "job_waits" });
+    expect(await jobs).toStrictEqual(MUTATION_WAITS);
     expect(asked.map(({ address }) => address)).toEqual([`${API}${RUNS}`]);
     expect(asked[0]?.init).toMatchObject({ method: "GET", headers: { authorization: `Bearer ${SECRET}` } });
     expect(pause).not.toHaveBeenCalled();
@@ -56,31 +57,62 @@ describe("what the jobs of a commit do now, asked of GitHub", () => {
   it.each([
     ["first", [queued, going, ended]],
     ["last", [ended, going, queued]],
-  ])("is that a job waits when the one that is queued is listed %s among others", async (_, listed) => {
-    expect(await readJobsListedAs(listed)).toStrictEqual({ kind: "job_waits" });
+  ])(
+    "is that a job waits beside one that runs when the one that is queued is listed %s among others",
+    async (_, listed) => {
+      expect(await readJobsListedAs(listed)).toStrictEqual({ ...MUTATION_WAITS, running: 1 });
+    },
+  );
+
+  it("is every job that is queued, each by its id and its name as a gate, and how many are in progress", async () => {
+    const long = "build / test (ubuntu-latest, node 22, pnpm 9, postgres 16) / ".padEnd(200, "x");
+    const listed = [run(long, "queued", null, 8), going, queued, ended, run("audit", "in_progress", null, 5)];
+    expect(await readJobsListedAs(listed)).toStrictEqual({
+      kind: "job_waits",
+      waiting: [
+        { id: "8", name: "build / test (ubuntu-latest, node 22, pnpm 9, postgres [cut]" },
+        { id: "3", name: "mutation" },
+      ],
+      running: 2,
+    });
   });
 
-  it("is that none waits when every job is in progress or ended, however it ended", async () => {
+  it("is that none waits when every job is in progress or ended, however it ended, and that only the first runs", async () => {
     const refused = run("audit", "completed", "failure", 4);
     const cancelled = run("build", "completed", "cancelled", 5);
     expect(await readJobsListedAs([ended, going, refused, cancelled])).toStrictEqual({
       kind: "no_job_waits",
+      running: 1,
     });
   });
 
   it.each([
     ["had ended well", ended],
     ["was cancelled", run("lint", "completed", "cancelled", 1)],
-  ])("is that a job waits when the new run of one that %s is queued", async (_, before) => {
-    const again = run("lint", "queued", null, 9);
-    expect(await readJobsListedAs([again, before])).toStrictEqual({ kind: "job_waits" });
-    expect(await readJobsListedAs([before, again])).toStrictEqual({ kind: "job_waits" });
+  ])(
+    "is that a job waits, by the id of its new run, when the new run of one that %s is queued",
+    async (_, before) => {
+      const again = run("lint", "queued", null, 9);
+      const newRunWaits = { kind: "job_waits", waiting: [{ id: "9", name: "lint" }], running: 0 };
+      expect(await readJobsListedAs([again, before])).toStrictEqual(newRunWaits);
+      expect(await readJobsListedAs([before, again])).toStrictEqual(newRunWaits);
+    },
+  );
+
+  it("is another id for the new run of a job whose earlier run had waited and ended", async () => {
+    const waited = await readJobsListedAs([run("lint", "queued", null, 1)]);
+    const waitsAgain = await readJobsListedAs([ended, run("lint", "queued", null, 9)]);
+    expect(waited).toMatchObject({ waiting: [{ id: "1", name: "lint" }] });
+    expect(waitsAgain).toMatchObject({ waiting: [{ id: "9", name: "lint" }] });
   });
 
   it.each(["waiting", "pending", "requested"])(
-    "is that none waits for a machine when one is %s, which is to wait for something else",
+    "is that none waits for a machine and none runs when one is %s, which is to wait for something else",
     async (status) => {
-      expect(await readJobsListedAs([ended, run("deploy", status)])).toStrictEqual({ kind: "no_job_waits" });
+      expect(await readJobsListedAs([ended, run("deploy", status)])).toStrictEqual({
+        kind: "no_job_waits",
+        running: 0,
+      });
     },
   );
 });

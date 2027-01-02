@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { TRUNK_LOOK_INTERVAL_MS } from "../gates/wait-for-trunk.ts";
 import { ROUND_LOOK_INTERVAL_MS } from "../sending/line-of-rounds.ts";
 import { runUntilIdle } from "../service/run.ts";
+import { NO_JOB_WAITS, tellOneJobWaitsBehindRunning } from "../testing/checks.ts";
 import {
   askForWork,
   BROKEN,
@@ -67,12 +68,12 @@ describe("rounds that go out anew after a refused trunk, when the policy orders 
     const held = Promise.withResolvers<void>();
     checks.beforeAnswer = (commit) =>
       world.memory.repository.filesOf(commit).has(`src/${books}.ts`) ? held.promise : undefined;
-    checks.onJobs = () => ({ kind: "job_waits" });
+    checks.onJobs = tellOneJobWaitsBehindRunning;
     shop.clock.advance(wait.ms);
     const working = runUntilIdle(app);
     await letWorkOfSeveralStreamsSettle();
     expect(streamsOffered(world)).toEqual([books]);
-    checks.onJobs = () => ({ kind: "no_job_waits" });
+    checks.onJobs = () => NO_JOB_WAITS;
     held.resolve();
     await working;
     expect(streamsOffered(world)).toEqual([books]);
@@ -101,13 +102,13 @@ describe("rounds that go out anew after a refused trunk, when the policy orders 
     await letWorkOfSeveralStreamsSettle();
     world.log.splice(0);
     mendTrunk(shop);
-    checks.onJobs = () => ({ kind: "job_waits" });
+    checks.onJobs = tellOneJobWaitsBehindRunning;
     refused.resolve();
     await letWorkOfSeveralStreamsSettle();
     expect(streamsOffered(world)).toEqual([books]);
     expect(await countRefusals(app, books, maps)).toEqual([0, 0]);
 
-    checks.onJobs = () => ({ kind: "no_job_waits" });
+    checks.onJobs = () => NO_JOB_WAITS;
     judgedAnew.resolve();
     await working;
     await workAfter(shop, ROUND_LOOK_INTERVAL_MS);

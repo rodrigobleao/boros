@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Closing, giveUpLongWaitsOnClosing } from "../agent/closing.ts";
 import { endSilenceOnceForgeAnswers } from "../notifications/silent-forge.ts";
 import { runUntilIdle } from "../service/run.ts";
+import { tellOneJobWaitsBehindRunning } from "../testing/checks.ts";
 import { readStoredWork, startBorosThatCloses } from "../testing/closing-boros.ts";
 import { callsIn, everyDeath, mortal } from "../testing/deaths.ts";
 import { first, second } from "../testing/entry-line.ts";
@@ -154,8 +155,10 @@ describe("the checks as an effect that met a silence asks them", () => {
     await plan(app, stream, oneStep);
     await runUntilIdle(app);
     const asking = endSilenceOnceForgeAnswers(app, await readOnlyPendingEffect(app));
-    checks.onJobs = () => ({ kind: "job_waits" });
-    expect(await asking.checks.readJobsOfCommit(project, app.world.trunk)).toEqual({ kind: "job_waits" });
+    checks.onJobs = tellOneJobWaitsBehindRunning;
+    expect(await asking.checks.readJobsOfCommit(project, app.world.trunk)).toEqual(
+      tellOneJobWaitsBehindRunning(app.world.trunk),
+    );
     expect(checks.askedForJobs).toEqual([app.world.trunk]);
   });
 });

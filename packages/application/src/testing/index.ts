@@ -15,7 +15,7 @@ export {
   CALLS_OF_STARTING_BOROS,
 } from "./calls.ts";
 export { PROJECT_CHECKED_AFTER_EVERY_STEP, PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
-export { FakeChecks, type RanCheck } from "./checks.ts";
+export { FakeChecks, type RanCheck, tellOneJobWaitsBehindRunning } from "./checks.ts";
 export { describeRemoteChecks } from "./checks-contract.ts";
 export type { ChecksUnderTest } from "./checks-under-test.ts";
 export { partThatFails, partThatFinds } from "./checkup.ts";
@@ -115,6 +115,15 @@ export {
   twoSteps,
   until,
 } from "./requests.ts";
+export {
+  askThirdFirstAndSecond,
+  commitSent,
+  giveCommand,
+  lastRoundAskedBy,
+  recordLastRoundToldStuck,
+  recordRoundSent,
+  recordStuckRoundWentOn,
+} from "./rounds-asked.ts";
 export { partsOfShopInOrder, serveShopInOrder } from "./rounds-in-line.ts";
 export {
   describeAgentRuntime,

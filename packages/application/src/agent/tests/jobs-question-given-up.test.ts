@@ -2,14 +2,14 @@ import { CommitIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { JobsOfCommit } from "../../gates/remote-checks.ts";
 import type { Application } from "../../ports.ts";
-import { FakeChecks } from "../../testing/checks.ts";
+import { FakeChecks, tellOneJobWaitsBehindRunning } from "../../testing/checks.ts";
 import { TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { until } from "../../testing/requests.ts";
 import { Closing, giveUpLongWaitsOnClosing, WaitGivenUp } from "../closing.ts";
 import { giveUpLongWaitsOnPause, giveUpWhen } from "../waits-under-pause.ts";
 
 const COMMIT = CommitIdSchema.parse("a".repeat(40));
-const JOB_WAITS: JobsOfCommit = { kind: "job_waits" };
+const JOB_WAITS = tellOneJobWaitsBehindRunning(COMMIT);
 
 class ChecksWithJobsAnsweredByHand extends FakeChecks {
   readonly answer = Promise.withResolvers<JobsOfCommit>();

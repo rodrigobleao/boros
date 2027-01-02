@@ -8,6 +8,7 @@ import {
   countRoundsAheadOfEachStream,
   countWithNoun,
   durationShown,
+  findJobsToldStuckNow,
   gateRefusalBehindPark,
   giveUpLongWaitsOnClosing,
   listRedTrunksOf,
@@ -44,6 +45,7 @@ import {
   describeWaitToBeSent,
 } from "../reports/overview-parts.ts";
 import { describeWaitForTrunk } from "../reports/overview-red-trunk.ts";
+import { describeStuckChecks } from "../reports/overview-stuck-checks.ts";
 import {
   changeReadLines,
   describeReworkInOneLine,
@@ -201,6 +203,7 @@ export async function overview(app: Application): Promise<string[]> {
     const positions = await positionsInEntryLine(app, streams);
     const redTrunks = await listRedTrunksOf(app, project);
     const roundsAhead = await countRoundsAheadOfEachStream(app, project);
+    const jobsToldStuck = await findJobsToldStuckNow(app, streams);
     for (const { id, state, history, sessions, usage } of streams) {
       const consumed = sessions === 0 ? "" : `  (${usageShown(sessions, usage)})`;
       const where =
@@ -208,10 +211,11 @@ export async function overview(app: Application): Promise<string[]> {
         describeWaitToBeSent(state, roundsAhead.get(id)) ??
         describeState(state, history);
       const inLine = describePositionInEntryLine(positions.get(id));
+      const stuck = describeStuckChecks(jobsToldStuck.get(id));
       const forecast = describeForecastAndLastAnswer(state, history);
       const besideForecast = forecast === "" ? "" : `  ${forecast}`;
       const place = describePlaceAsPart(state.part);
-      lines.push(`${id}  ${where}${inLine}${place}${consumed}${besideForecast}`);
+      lines.push(`${id}  ${where}${inLine}${stuck}${place}${consumed}${besideForecast}`);
     }
   }
   return lines;

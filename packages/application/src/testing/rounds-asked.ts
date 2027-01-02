@@ -2,6 +2,7 @@ import {
   type CommitId,
   CommitIdSchema,
   type EffectId,
+  type JobsToldStuck,
   PolicySchema,
   type StreamCommand,
   type StreamId,
@@ -97,13 +98,17 @@ async function lastRoundSentBy(app: TestApplication, stream: StreamId) {
   return { ask, purpose, commit, round };
 }
 
-export async function recordLastRoundToldStuck(app: TestApplication, stream: StreamId): Promise<void> {
+export const ONE_JOB_STUCK: JobsToldStuck = { stuckJobs: ["verify"], jobsWaiting: 1, jobsRunning: 0 };
+
+export async function recordLastRoundToldStuck(
+  app: TestApplication,
+  stream: StreamId,
+  seen: JobsToldStuck = ONE_JOB_STUCK,
+): Promise<void> {
   const { kind } = await giveCommand(app, stream, {
     type: "RecordChecksToldStuck",
     ...(await lastRoundSentBy(app, stream)),
-    stuckJobs: ["verify"],
-    jobsWaiting: 1,
-    jobsRunning: 0,
+    ...seen,
   });
   if (kind !== "accepted") throw new Error(`That the round of ${stream} is stuck was ${kind}.`);
 }

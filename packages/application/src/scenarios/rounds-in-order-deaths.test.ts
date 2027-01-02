@@ -8,6 +8,7 @@ import {
   CALLS_OF_STARTING_BOROS,
   CALLS_THAT_COMPARE_WITH_PASSED_FILES,
 } from "../testing/calls.ts";
+import { tellOneJobWaitsBehindRunning } from "../testing/checks.ts";
 import { sequentialIds } from "../testing/clocks.ts";
 import { callsIn, everyDeath, mortal } from "../testing/deaths.ts";
 import { first, second } from "../testing/entry-line.ts";
@@ -48,11 +49,11 @@ class ForgeWhoseFirstRoundLasts extends ForgeWithJobs {
   }
 
   override async readJobsOfCommit(...asked: Parameters<ForgeWithJobs["readJobsOfCommit"]>) {
-    const { kind } = await super.readJobsOfCommit(...asked);
+    const jobs = await super.readJobsOfCommit(...asked);
     const isFirstQuestion = this.askedForJobs.length === 1;
-    const answer = isFirstQuestion ? "job_waits" : kind;
-    this.seen.push(answer);
-    return { kind: answer } as const;
+    const answer = isFirstQuestion ? tellOneJobWaitsBehindRunning(asked[1]) : jobs;
+    this.seen.push(answer.kind);
+    return answer;
   }
 
   override async judge(...asked: Parameters<ForgeWithJobs["judge"]>) {

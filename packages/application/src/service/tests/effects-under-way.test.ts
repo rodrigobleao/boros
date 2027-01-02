@@ -1,6 +1,8 @@
 import { EffectIdSchema, EffectSchema, StreamIdSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
+import type { JobsOfCommit } from "../../gates/remote-checks.ts";
 import type { PendingEffect } from "../../ports.ts";
+import { tellOneJobWaitsBehindRunning } from "../../testing/checks.ts";
 import { FakeWorld, TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
 import { EffectsUnderWay } from "../effects-under-way.ts";
 
@@ -96,7 +98,7 @@ describe("the effects to carry out next", () => {
     const underWay = new EffectsUnderWay();
     const app = testApplication({});
     const commit = FakeWorld.commit(1);
-    const answer = Promise.withResolvers<{ kind: "job_waits" }>();
+    const answer = Promise.withResolvers<JobsOfCommit>();
     const askedAbout: unknown[] = [];
     const readJobsOfCommit = async (...about: unknown[]) => {
       askedAbout.push(about);
@@ -111,7 +113,8 @@ describe("the effects to carry out next", () => {
     const answered = checks.readJobsOfCommit(TEST_PROJECT, commit);
     expect(askedAbout).toEqual([[TEST_PROJECT, commit]]);
     expect(underWay.chooseNextOfEachStream([localGates], [localGates])).toEqual([]);
-    answer.resolve({ kind: "job_waits" });
-    expect(await answered).toEqual({ kind: "job_waits" });
+    const jobs = tellOneJobWaitsBehindRunning(commit);
+    answer.resolve(jobs);
+    expect(await answered).toEqual(jobs);
   });
 });

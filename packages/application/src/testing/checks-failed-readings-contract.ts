@@ -68,7 +68,10 @@ export function describeChecksWhoseReadingsFail(name: string, make: MakeChecks):
       const sent = await commit(ENDED_WELL);
       failNextReadings(1);
       await expect(checks.readJobsOfCommit(project, sent)).rejects.toBeInstanceOf(ForgeGaveNoAnswer);
-      expect(await checks.readJobsOfCommit(project, sent)).toStrictEqual({ kind: "no_job_waits" });
+      expect(await checks.readJobsOfCommit(project, sent)).toStrictEqual({
+        kind: "no_job_waits",
+        running: 0,
+      });
     });
   });
 }

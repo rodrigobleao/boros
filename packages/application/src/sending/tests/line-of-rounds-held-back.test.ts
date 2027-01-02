@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { askTrunk } from "../../gates/ask-trunk.ts";
 import type { PendingEffect } from "../../ports.ts";
 import { dispatch } from "../../service/dispatch.ts";
+import { streamsOf } from "../../service/front.ts";
 import { sequentialIds } from "../../testing/clocks.ts";
 import { first, second, third } from "../../testing/entry-line.ts";
 import { askForWork, books, breakTrunk, maps, openShop } from "../../testing/red-trunk.ts";
@@ -15,6 +16,7 @@ import {
   recordRoundSent,
   streamsWaiting,
 } from "../../testing/rounds-asked.ts";
+import { findJobsToldStuckNow } from "../jobs-told-stuck.ts";
 import { ROUND_LOOK_INTERVAL_MS } from "../line-of-rounds.ts";
 import { lookAgainAtLineOfRounds } from "../wait-for-turn.ts";
 
@@ -66,6 +68,10 @@ async function passTrunkAndTakeUp(shop: ReturnType<typeof openShop>, pending: Pe
   await dispatch(app, pending);
 }
 
+async function streamsToldStuck({ app, project }: ReturnType<typeof openShop>) {
+  return [...(await findJobsToldStuckNow(app, await streamsOf(app, project))).keys()];
+}
+
 describe("a round whose stream waits for a refused trunk", () => {
   it("is out of the line, also when its next look is due, until the stream is back from the wait", async () => {
     const { app, clock, ...shop } = await openShopWaitingForTrunk();
@@ -103,18 +109,21 @@ describe("a round whose stream waits for a refused trunk", () => {
     ]);
   });
 
-  it("holds the line under its new name, though it was told stuck under the old one", async () => {
+  it("holds the line under its new name, and is not told stuck, though it was under the old one", async () => {
     const shop = await openShopWaitingForTrunk();
     const { app } = shop;
     const old = await recordRoundSent(app, books, commitSent("a"));
     await recordLastRoundToldStuck(app, books);
+    expect(await streamsToldStuck(shop)).toEqual([]);
     await passTrunkAndTakeUp(shop, await pendingRoundOf(app, books));
     const renewed = EffectIdSchema.parse(app.ids.of(JSON.stringify([old, 1])));
     expect(await streamsWaiting(app)).toEqual([books]);
+    expect(await streamsToldStuck(shop)).toEqual([]);
 
     await recordRoundSent(app, books, commitSent("c"), renewed);
     expect((await readLine(app)).sent).toEqual([{ round: renewed, commit: commitSent("c"), sentAt: 1_000 }]);
     await recordLastRoundToldStuck(app, books);
     expect(await readLine(app)).toEqual({ waiting: [], sent: [] });
+    expect(await streamsToldStuck(shop)).toEqual([books]);
   });
 });

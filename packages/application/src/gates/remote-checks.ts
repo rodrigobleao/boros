@@ -3,7 +3,6 @@ import {
   type EffectId,
   type GateOutcome,
   InstantSchema,
-  type JobsOfSentRound,
   type Place,
   type StreamId,
 } from "@boros/kernel";
@@ -18,7 +17,16 @@ export type GateRefusal = Extract<GateOutcome, { kind: "failed" }>;
 
 export type TrunkJudgement = { readonly kind: "passed"; readonly standsOn?: Place } | GateRefusal;
 
-export type JobsOfCommit = { readonly kind: Exclude<JobsOfSentRound["kind"], "forge_could_not_say"> };
+type WaitingJob = { readonly id: string; readonly name: string };
+
+export type JobsOfCommit =
+  | { readonly kind: "not_listed" }
+  | {
+      readonly kind: "job_waits";
+      readonly waiting: readonly [WaitingJob, ...WaitingJob[]];
+      readonly running: number;
+    }
+  | { readonly kind: "no_job_waits"; readonly running: number };
 
 export type HearAnsweredLook = () => Awaitable<void>;
 

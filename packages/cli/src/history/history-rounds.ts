@@ -1,7 +1,9 @@
 import { countWithNoun, oneLine, type StoredEvent } from "@boros/application";
+import type { JobsToldStuck } from "@boros/kernel";
 import { shortCommitShown } from "./history-words.ts";
 
 const CHECKS_AT_REMOTE = "the checks at the remote";
+export const CHECKS_TOLD_STUCK = `${CHECKS_AT_REMOTE} were told stuck`;
 
 type ChecksNext = Extract<
   StoredEvent["body"],
@@ -21,16 +23,18 @@ type ToldOfRemoteChecks = Extract<
   { type: "ChecksSent" | "ChecksToldStuck" | "StuckChecksWentOn" }
 >;
 
+export function describeJobsSeenStuck({ stuckJobs, jobsWaiting, jobsRunning }: JobsToldStuck): string {
+  const seen = `${countWithNoun(jobsWaiting, "job")} waited for a machine and ${jobsRunning} ran`;
+  return `${seen}: ${stuckJobs.map(oneLine).join(", ")}`;
+}
+
 export function describeWhatRemoteChecksDid(event: ToldOfRemoteChecks): string {
   const { purpose, round } = event;
   switch (event.type) {
     case "ChecksSent":
       return `${CHECKS_AT_REMOTE} were sent (${purpose}) at ${shortCommitShown(event.commit)}, round ${round}`;
-    case "ChecksToldStuck": {
-      const seen = `${countWithNoun(event.jobsWaiting, "job")} waited for a machine and ${event.jobsRunning} ran`;
-      const jobs = event.stuckJobs.map(oneLine).join(", ");
-      return `${CHECKS_AT_REMOTE} were told stuck (${purpose}) at ${shortCommitShown(event.commit)}, round ${round}, ${seen}: ${jobs}`;
-    }
+    case "ChecksToldStuck":
+      return `${CHECKS_TOLD_STUCK} (${purpose}) at ${shortCommitShown(event.commit)}, round ${round}, ${describeJobsSeenStuck(event)}`;
     case "StuckChecksWentOn":
       return `${CHECKS_AT_REMOTE} that were told stuck went on (${purpose}), round ${round}`;
   }

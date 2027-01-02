@@ -1868,6 +1868,9 @@ The commands `RecordChecksToldStuck` and `RecordStuckChecksWentOn` give them, an
 A stream takes and refuses them as it does `RecordChecksSent`, and neither event changes anything of it.
 `findJobsToldStuckInRound`, in the kernel, is the one answer to whether a round is told stuck now: all the jobs named since it last went on, with the counts of the newest telling, or nothing when it was never told or went on since.
 `boros history` says each event in one line.
+`boros status` says it in the line of the stream, with the words of the history, only while it lasts: the jobs told stuck, and how many waited and how many ran.
+`findJobsToldStuckNow`, in `packages/application/src/sending/jobs-told-stuck.ts`, gives it those jobs: of the one round that the stream waits for now, by the ask of its pending effect and under the name that `nameRoundInLine` gives it.
+So nothing is said once that round ended, while the stream waits for a refused trunk, or of a new round that was not told stuck itself, sent or not.
 
 The report of a seal says, in `checksNext`, that the checks of the whole change are next, whenever the project names checks.
 After the seal of the last step such a stream waits for those checks, in the status `checking`, and its change is assessed, and so reviewed, only once they passed.
@@ -3461,11 +3464,14 @@ These ports each have one contract suite, which the adapter and the fake of the 
 
 - the checks at the remote: `describeRemoteChecks`
   Its part `describeJobsOfCommit` holds `readJobsOfCommit`, which asks what the jobs of a commit that boros sent do at that moment: no job is listed yet, at least one waits for a machine, or jobs are listed and none waits.
+  When jobs are listed it says how many run at that moment, and of each one that waits an id of the forge and a name.
+  The id is the same each time the job is asked about and another for a new run of it, and the name is the one that the check has as a gate, cut to the length of a gate name.
   It answers at once, starts nothing and changes nothing at the forge, so it may be asked any number of times.
-  When the forge gives no answer, refuses the call or answers something that cannot be read, the question fails, and never says that none waits.
+  When the forge gives no answer, refuses the call or answers something that cannot be read, the question fails, and never says that none waits or that none runs.
   Its part `describeChecksWhoseReadingsFail` holds that a forge that gives no answer fails each of the three questions with `ForgeGaveNoAnswer`, starts nothing over, and is answered once it is back, and that one that lists the checks and does not hand over what a check printed does the same to a judgement that needs it.
   At GitHub a job waits for a machine when its check run is `queued`, also when it is a new run of a job that had ended, and one that waits for something else, such as an approval, does not.
-  Nothing asks it yet.
+  A job runs there when its check run is `in_progress`, and one that ended, or that waits for something else, is counted in neither.
+  The line of rounds asks it, as told under `sendChecksInOrder`, and looks only at whether a job waits: nothing uses the ids, the names and the count yet.
 
 - what is under way: `describeUnderWay`
 

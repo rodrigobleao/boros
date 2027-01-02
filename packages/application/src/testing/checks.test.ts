@@ -184,10 +184,37 @@ describe("the checks in memory", () => {
 
   it("say that no job of a commit waits unless a test says otherwise, and write down every question", async () => {
     const checks = new FakeChecks();
-    expect(await checks.readJobsOfCommit(TEST_PROJECT, commitOf(1))).toEqual({ kind: "no_job_waits" });
-    expect(await checks.readJobsOfCommit(TEST_PROJECT, commitOf(2))).toEqual({ kind: "no_job_waits" });
+    expect(await checks.readJobsOfCommit(TEST_PROJECT, commitOf(1))).toEqual({
+      kind: "no_job_waits",
+      running: 0,
+    });
+    expect(await checks.readJobsOfCommit(TEST_PROJECT, commitOf(2))).toEqual({
+      kind: "no_job_waits",
+      running: 0,
+    });
     expect(checks.askedForJobs).toEqual([commitOf(1), commitOf(2)]);
     expect(checks.judged).toEqual([]);
+  });
+
+  it("say that a job which refuses later runs until the commit was judged, and ended from then on", async () => {
+    const checks = new FakeChecks();
+    checks.ran(commitOf(1), [{ kind: "refuses-later", name: "verify", why: "3 tests failed" }]);
+    const ask = () => checks.readJobsOfCommit(TEST_PROJECT, commitOf(1));
+    expect(await ask()).toEqual({ kind: "no_job_waits", running: 1 });
+    await checks.judge(TEST_PROJECT, commitOf(1));
+    expect(await ask()).toEqual({ kind: "no_job_waits", running: 0 });
+  });
+
+  it("give a job another id once the remote ran the checks of its commit again", async () => {
+    const checks = new FakeChecks();
+    const readWaitingIds = async () => {
+      checks.ran(commitOf(1), [{ kind: "never-starts", name: "verify" }]);
+      const jobs = await checks.readJobsOfCommit(TEST_PROJECT, commitOf(1));
+      return jobs.kind === "job_waits" ? jobs.waiting.map(({ id }) => id) : [];
+    };
+    const [before, after] = [await readWaitingIds(), await readWaitingIds()];
+    expect([before.length, after.length]).toEqual([1, 1]);
+    expect(after).not.toEqual(before);
   });
 
   it("say what a test tells them that the jobs of each commit do, change it when told, and fail when told", async () => {
@@ -195,11 +222,13 @@ describe("the checks in memory", () => {
     const ask = (n: number) => checks.readJobsOfCommit(TEST_PROJECT, commitOf(n));
     checks.ran(commitOf(1), [{ kind: "ended-well", name: "verify" }]);
     checks.ran(commitOf(2), []);
-    checks.onJobs = (commit) => (commit === commitOf(1) ? { kind: "job_waits" } : undefined);
-    expect([await ask(1), await ask(2)]).toEqual([{ kind: "job_waits" }, { kind: "not_listed" }]);
+    const waits = { kind: "job_waits", waiting: [{ id: "7", name: "verify" }], running: 2 } as const;
+    checks.onJobs = (commit) => (commit === commitOf(1) ? waits : undefined);
+    expect([await ask(1), await ask(2)]).toEqual([waits, { kind: "not_listed" }]);
 
-    checks.onJobs = () => ({ kind: "no_job_waits" });
-    expect([await ask(1), await ask(2)]).toEqual([{ kind: "no_job_waits" }, { kind: "no_job_waits" }]);
+    const noneWaits = { kind: "no_job_waits", running: 3 } as const;
+    checks.onJobs = () => noneWaits;
+    expect([await ask(1), await ask(2)]).toEqual([noneWaits, noneWaits]);
 
     checks.onJobs = () => {
       throw new Error("The forge is away.");

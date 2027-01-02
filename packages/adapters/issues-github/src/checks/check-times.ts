@@ -3,7 +3,7 @@ import type { Run } from "./check-runs.ts";
 
 const TIME_TO_LIST_FIRST_CHECK_MS = 3 * MS_PER_MINUTE;
 
-const STARTED_STATUS = "in_progress";
+export const STARTED_STATUS = "in_progress";
 
 export type TimesOfChecks = { readonly timeoutMinutes: number; readonly startTimeoutMinutes: number };
 
