@@ -1,4 +1,5 @@
 import {
+  type BlockOfIssue,
   type CommentOfIssue,
   type OpenIssue,
   type OpenIssues,
@@ -23,8 +24,28 @@ const WrittenInstantSchema = z.iso
   .datetime()
   .transform((written) => InstantSchema.parse(Date.parse(written)));
 
-const ListedIssuesSchema = z.array(IssueSchema.extend({ updated_at: WrittenInstantSchema }));
+const ListedIssuesSchema = z.array(
+  IssueSchema.extend({
+    created_at: WrittenInstantSchema,
+    updated_at: WrittenInstantSchema,
+    issue_dependencies_summary: z.object({ total_blocked_by: z.number() }).nullish(),
+  }),
+);
 type ListedIssue = z.infer<typeof ListedIssuesSchema>[number];
+
+const BlocksSchema = z.array(
+  z.object({
+    number: IssueSchema.shape.number,
+    state: z.enum(["open", "closed"]),
+    state_reason: z.string().nullish(),
+    repository_url: z.string(),
+  }),
+);
+type BlockRead = z.infer<typeof BlocksSchema>[number];
+
+const REPOSITORY_OF_ADDRESS = /[^/]+\/[^/]+$/;
+
+const CLOSED_AS_NOT_PLANNED = "not_planned";
 
 const WrittenCommentsSchema = z.array(
   z.object({
@@ -41,14 +62,31 @@ function findLoginAmong(authors: readonly string[], user: ListedIssue["user"]): 
   return authors.some((author) => author.toLowerCase() === login?.toLowerCase()) ? login : undefined;
 }
 
-function tellIssue({ number, title, body, labels, html_url, updated_at }: ListedIssue): OpenIssue {
+function tellBlock(repository: string, block: BlockRead): BlockOfIssue {
+  const { number, state, state_reason, repository_url } = block;
+  const [itsRepository = repository_url] = REPOSITORY_OF_ADDRESS.exec(repository_url) ?? [];
+  const isHere = itsRepository.toLowerCase() === repository.toLowerCase();
+  const closed = state_reason === CLOSED_AS_NOT_PLANNED ? "closed_as_not_planned" : "closed";
+  return {
+    number,
+    ...(isHere ? {} : { elsewhere: itsRepository }),
+    status: state === "open" ? "open" : closed,
+  };
+}
+
+function tellIssue(listed: ListedIssue): OpenIssue {
+  const { number, title, body, labels, html_url, created_at, updated_at } = listed;
+  const blocks = listed.issue_dependencies_summary;
   return {
     number,
     title,
     text: visibleTextOf(body ?? ""),
     labels: labels.map(({ name }) => name),
     page: html_url ?? undefined,
+    openedAt: created_at,
     changedAt: updated_at,
+    // why: a forge that does not count the blocks has not said that there is none; held by "are asked what blocks them when GitHub does not count the blocks"
+    mayBeBlocked: blocks?.total_blocked_by !== 0,
   };
 }
 
@@ -73,6 +111,16 @@ export class GitHubOpenIssues implements OpenIssues {
     // why: an issue closed between two pages moves the ones after it, and GitHub lists one of them twice; held by "are each listed once, also when two pages of GitHub hold the same one"
     const once = new Map(issues.map((issue) => [issue.number, issue]));
     return { issues: [...once.values()].sort((one, other) => one.number - other.number), isWhole };
+  }
+
+  async listBlocksOfIssue(project: ProjectConfig, issue: number): Promise<readonly BlockOfIssue[]> {
+    if (project.issues === undefined) return [];
+    const { repository } = project.issues;
+    const reach = await reachIssuesOf(project, this.ways);
+    const place = `/repos/${repository}/issues/${issue}/dependencies/blocked_by`;
+    const { items, isWhole } = await readPagesOfList(reach, place, {}, BlocksSchema);
+    if (!isWhole) throw new Error(`The issue ${issue} of ${repository} has more blocks than boros reads.`);
+    return items.map((block) => tellBlock(repository, block));
   }
 
   async listCommentsOfIssue(project: ProjectConfig, issue: number): Promise<readonly CommentOfIssue[]> {

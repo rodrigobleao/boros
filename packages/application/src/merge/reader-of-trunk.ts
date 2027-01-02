@@ -40,4 +40,8 @@ export interface ReaderOfTrunk {
     stream: StreamId,
     knownCommitsOfTrunk: readonly CommitId[],
   ): Promise<ComparisonWithTrunk>;
+  listPathsOfLastChangesOnTrunk(
+    project: ProjectConfig,
+    mostChanges: number,
+  ): Promise<readonly (readonly string[])[]>;
 }

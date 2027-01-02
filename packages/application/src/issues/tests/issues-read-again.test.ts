@@ -4,16 +4,14 @@ import {
   BOOKS_FILE,
   issuesUnderReading,
   readUntilNoneIsDue,
+  tooLarge,
   worthDoing,
 } from "../../testing/readings-of-issues.ts";
 import { DAYS_BEFORE_READ_AGAIN } from "../issues-due.ts";
 
 const WAIT_MS = DAYS_BEFORE_READ_AGAIN * MS_PER_DAY;
 const OUT_OF_DATE = { kind: "out_of_date", changed: "Books have a price." };
-const TOO_LARGE = {
-  kind: "too_large",
-  parts: ["Books", "Maps"].map((title) => ({ title, trueWhenDone: `${title} are sold.` })),
-};
+const TOO_LARGE = tooLarge();
 
 describe("the issues whose answer is out of date", () => {
   it("are read in the order in which they were read last, five in a run, the unchanged ones not asked about", async () => {

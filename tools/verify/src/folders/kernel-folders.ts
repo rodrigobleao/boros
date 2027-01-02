@@ -10,7 +10,7 @@ const KERNEL_IN_FOLDERS: PackageInFolders = {
   name: "the kernel",
   source: "packages/kernel/src/",
   rowsOfFoldersFromTheTop: [
-    ["effects", "scheduling"],
+    ["effects", "issues", "scheduling"],
     ["decide", "evolve"],
     ["retry"],
     ["state"],

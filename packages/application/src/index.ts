@@ -83,20 +83,7 @@ export {
 } from "./installation/installation.ts";
 export * from "./installation/kept-places.ts";
 export * from "./installation/settings-without-files.ts";
-export {
-  type IssueFound,
-  IssueFoundSchema,
-  type IssuesFound,
-  IssuesFoundSchema,
-  KINDS_OF_ISSUE_ANSWER_AS_SHOWN,
-  tellWhatIssuesCameTo,
-} from "./issues/issues-found.ts";
-export { type ReadingOfIssues, readOpenIssues } from "./issues/issues-reading.ts";
-export {
-  findIssuesThatAwaitEachOther,
-  isDailyReadingUnderWay,
-  isReadingOfIssuesUnderWay,
-} from "./issues/issues-rounds.ts";
+export * from "./issues/index.ts";
 export { type Cursor, CursorSchema, type PlacedEvent, START_OF_LOG } from "./log/cursor.ts";
 export { leaveOutEventsBesideWork } from "./log/events-left-out.ts";
 export type { CommandResult } from "./log/handle-command.ts";
@@ -254,6 +241,7 @@ export {
 export { type Inbox, takeIn, type WaitingRequest } from "./service/inbox.ts";
 export { type Label, labelOf, type Places, placesOf } from "./service/label.ts";
 export {
+  type BlockOfIssue,
   type CommentOfIssue,
   type OpenIssue,
   type OpenIssues,

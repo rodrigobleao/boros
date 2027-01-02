@@ -162,6 +162,16 @@ capabilities:
       or worth doing, a program looks for every proof, and boros issues shows it. No issue is closed or
       changed and no work starts from it: the owner decides.
 
+  - id: open-issues-order
+    capability: Chooses which of the open issues comes next.
+    status: reshaped
+    becomes: >-
+      An order that a program makes each time it is asked for, from what an agent said of each open issue
+      with the label: points for the kind of work, the harm, what waits for it and its age, by numbers of
+      the policy. A block at the forge and the labels p1 and p3 change it. boros issues --order shows it
+      with what gave the points, and why the other issues may not be taken. No work starts from it: the
+      owner looks at it first.
+
   - id: rescue
     capability: Rescue by a stronger model, a judge and a recovery ladder.
     status: reshaped

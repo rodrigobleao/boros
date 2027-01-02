@@ -84,6 +84,29 @@ describe("the words that a brief may say", () => {
     expect(findWordsOfAsker()).toEqual([{ path: `${KERNEL_SOURCES}/work/unit.ts`, name: "UNIT" }]);
   });
 
+  it("are found behind a file that passes on all that another declares or passes on, and one name of its own", () => {
+    writeSources({
+      "ask.ts": [
+        'import { FRAME, sumOf, UNIT } from "@boros/kernel";',
+        "export const asked = () => [FRAME, sumOf, UNIT];",
+      ],
+    });
+    writeSources(
+      {
+        "index.ts": ['export * from "./work/index.ts";', 'export { FRAME } from "./frame.ts";'],
+        "frame.ts": ['export const FRAME = "You are here.";'],
+        "work/index.ts": ['export { UNIT } from "./unit.ts";', 'export const sumOf = () => "the sum";'],
+        "work/unit.ts": ['export const UNIT = "in dollars";'],
+      },
+      KERNEL_SOURCES,
+    );
+    expect(findWordsOfAsker()).toEqual([
+      { path: `${KERNEL_SOURCES}/frame.ts`, name: "FRAME" },
+      { path: `${KERNEL_SOURCES}/work/index.ts`, name: "sumOf" },
+      { path: `${KERNEL_SOURCES}/work/unit.ts`, name: "UNIT" },
+    ]);
+  });
+
   it.each([
     ["a list of options read out", "const asked = { kinds: KindSchema.options };"],
     ["the names of a table read out", "const asked = Object.keys(KindSchema);"],

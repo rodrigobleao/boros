@@ -1,13 +1,15 @@
 import { CommitIdSchema, EffectIdSchema, InstantSchema, MS_PER_DAY, NO_USAGE } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { Look } from "../../reports/look.ts";
-import { issuesUnderReading, START_OF_READINGS, worthDoing } from "../../testing/readings-of-issues.ts";
+import {
+  issuesUnderReading,
+  START_OF_READINGS,
+  tooLarge,
+  worthDoing,
+} from "../../testing/readings-of-issues.ts";
 
 const ROUND = `issues-${START_OF_READINGS}`;
-const TOO_LARGE = {
-  kind: "too_large",
-  parts: ["Books", "Maps"].map((title) => ({ title, trueWhenDone: `${title} are sold.` })),
-};
+const TOO_LARGE = tooLarge();
 
 describe("a record that another boros wrote", () => {
   const issue = { number: 1, title: "Issue 1", changedAt: InstantSchema.parse(1), digest: "another" };

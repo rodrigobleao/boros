@@ -338,6 +338,106 @@
                                       "type": "string",
                                       "minLength": 1
                                     }
+                                  },
+                                  "left": {
+                                    "type": "object",
+                                    "properties": {
+                                      "work": {
+                                        "type": "string",
+                                        "enum": ["security_flaw", "defect", "improvement", "clean_up"]
+                                      },
+                                      "flaw": {
+                                        "type": "object",
+                                        "properties": {
+                                          "file": {
+                                            "type": "string"
+                                          },
+                                          "quote": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["file", "quote"],
+                                        "additionalProperties": false
+                                      },
+                                      "trouble": {
+                                        "oneOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
+                                                "const": "seen"
+                                              },
+                                              "streams": {
+                                                "minItems": 1,
+                                                "maxItems": 50,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "stream": {
+                                                      "type": "string",
+                                                      "maxLength": 64,
+                                                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                                    },
+                                                    "event": {
+                                                      "type": "integer",
+                                                      "exclusiveMinimum": 0,
+                                                      "maximum": 9007199254740991
+                                                    }
+                                                  },
+                                                  "required": ["stream", "event"],
+                                                  "additionalProperties": false
+                                                }
+                                              },
+                                              "where": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": ["kind", "streams", "where"],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
+                                                "const": "no_case"
+                                              },
+                                              "costOfOneCase": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": ["kind", "costOfOneCase"],
+                                            "additionalProperties": false
+                                          }
+                                        ]
+                                      },
+                                      "files": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "path": {
+                                              "type": "string"
+                                            },
+                                            "isNew": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "required": ["path", "isNew"],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "size": {
+                                        "type": "string",
+                                        "enum": ["small", "medium", "large"]
+                                      }
+                                    },
+                                    "required": ["work", "trouble", "files", "size"],
+                                    "additionalProperties": false
                                   }
                                 },
                                 "required": ["kind", "commit", "points", "missing"],
@@ -438,6 +538,106 @@
                                       "required": ["title", "trueWhenDone"],
                                       "additionalProperties": false
                                     }
+                                  },
+                                  "left": {
+                                    "type": "object",
+                                    "properties": {
+                                      "work": {
+                                        "type": "string",
+                                        "enum": ["security_flaw", "defect", "improvement", "clean_up"]
+                                      },
+                                      "flaw": {
+                                        "type": "object",
+                                        "properties": {
+                                          "file": {
+                                            "type": "string"
+                                          },
+                                          "quote": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["file", "quote"],
+                                        "additionalProperties": false
+                                      },
+                                      "trouble": {
+                                        "oneOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
+                                                "const": "seen"
+                                              },
+                                              "streams": {
+                                                "minItems": 1,
+                                                "maxItems": 50,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "stream": {
+                                                      "type": "string",
+                                                      "maxLength": 64,
+                                                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                                    },
+                                                    "event": {
+                                                      "type": "integer",
+                                                      "exclusiveMinimum": 0,
+                                                      "maximum": 9007199254740991
+                                                    }
+                                                  },
+                                                  "required": ["stream", "event"],
+                                                  "additionalProperties": false
+                                                }
+                                              },
+                                              "where": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": ["kind", "streams", "where"],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
+                                                "const": "no_case"
+                                              },
+                                              "costOfOneCase": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": ["kind", "costOfOneCase"],
+                                            "additionalProperties": false
+                                          }
+                                        ]
+                                      },
+                                      "files": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "path": {
+                                              "type": "string"
+                                            },
+                                            "isNew": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "required": ["path", "isNew"],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "size": {
+                                        "type": "string",
+                                        "enum": ["small", "medium", "large"]
+                                      }
+                                    },
+                                    "required": ["work", "trouble", "files", "size"],
+                                    "additionalProperties": false
                                   }
                                 },
                                 "required": ["kind", "parts"],
@@ -491,20 +691,81 @@
                               {
                                 "type": "object",
                                 "properties": {
-                                  "kind": {
-                                    "type": "string",
-                                    "const": "worth_doing"
-                                  },
                                   "work": {
                                     "type": "string",
-                                    "enum": ["defect", "improvement", "clean_up"]
+                                    "enum": ["security_flaw", "defect", "improvement", "clean_up"]
                                   },
-                                  "worth": {
-                                    "type": "string",
-                                    "minLength": 1
+                                  "flaw": {
+                                    "type": "object",
+                                    "properties": {
+                                      "file": {
+                                        "type": "string"
+                                      },
+                                      "quote": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": ["file", "quote"],
+                                    "additionalProperties": false
                                   },
                                   "trouble": {
-                                    "oneOf": [
+                                    "anyOf": [
+                                      {
+                                        "oneOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
+                                                "const": "seen"
+                                              },
+                                              "streams": {
+                                                "minItems": 1,
+                                                "maxItems": 50,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "stream": {
+                                                      "type": "string",
+                                                      "maxLength": 64,
+                                                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                                    },
+                                                    "event": {
+                                                      "type": "integer",
+                                                      "exclusiveMinimum": 0,
+                                                      "maximum": 9007199254740991
+                                                    }
+                                                  },
+                                                  "required": ["stream", "event"],
+                                                  "additionalProperties": false
+                                                }
+                                              },
+                                              "where": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": ["kind", "streams", "where"],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
+                                                "const": "no_case"
+                                              },
+                                              "costOfOneCase": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": ["kind", "costOfOneCase"],
+                                            "additionalProperties": false
+                                          }
+                                        ]
+                                      },
                                       {
                                         "type": "object",
                                         "properties": {
@@ -513,9 +774,7 @@
                                             "const": "seen"
                                           },
                                           "times": {
-                                            "type": "integer",
-                                            "exclusiveMinimum": 0,
-                                            "maximum": 9007199254740991
+                                            "type": "number"
                                           },
                                           "where": {
                                             "type": "string",
@@ -524,35 +783,8 @@
                                         },
                                         "required": ["kind", "times", "where"],
                                         "additionalProperties": false
-                                      },
-                                      {
-                                        "type": "object",
-                                        "properties": {
-                                          "kind": {
-                                            "type": "string",
-                                            "const": "no_case"
-                                          },
-                                          "costOfOneCase": {
-                                            "type": "string",
-                                            "minLength": 1
-                                          }
-                                        },
-                                        "required": ["kind", "costOfOneCase"],
-                                        "additionalProperties": false
                                       }
                                     ]
-                                  },
-                                  "harm": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  },
-                                  "comesAfter": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "integer",
-                                      "exclusiveMinimum": 0,
-                                      "maximum": 9007199254740991
-                                    }
                                   },
                                   "files": {
                                     "type": "array",
@@ -573,6 +805,26 @@
                                   "size": {
                                     "type": "string",
                                     "enum": ["small", "medium", "large"]
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "worth_doing"
+                                  },
+                                  "worth": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "harm": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "comesAfter": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
                                   },
                                   "request": {
                                     "type": "string",
@@ -584,13 +836,13 @@
                                   }
                                 },
                                 "required": [
-                                  "kind",
                                   "work",
-                                  "worth",
                                   "trouble",
-                                  "comesAfter",
                                   "files",
                                   "size",
+                                  "kind",
+                                  "worth",
+                                  "comesAfter",
                                   "request"
                                 ],
                                 "additionalProperties": false
@@ -598,20 +850,81 @@
                               {
                                 "type": "object",
                                 "properties": {
-                                  "kind": {
-                                    "type": "string",
-                                    "const": "worth_doing"
-                                  },
                                   "work": {
                                     "type": "string",
-                                    "enum": ["defect", "improvement", "clean_up"]
+                                    "enum": ["security_flaw", "defect", "improvement", "clean_up"]
                                   },
-                                  "worth": {
-                                    "type": "string",
-                                    "minLength": 1
+                                  "flaw": {
+                                    "type": "object",
+                                    "properties": {
+                                      "file": {
+                                        "type": "string"
+                                      },
+                                      "quote": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": ["file", "quote"],
+                                    "additionalProperties": false
                                   },
                                   "trouble": {
-                                    "oneOf": [
+                                    "anyOf": [
+                                      {
+                                        "oneOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
+                                                "const": "seen"
+                                              },
+                                              "streams": {
+                                                "minItems": 1,
+                                                "maxItems": 50,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "stream": {
+                                                      "type": "string",
+                                                      "maxLength": 64,
+                                                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                                                    },
+                                                    "event": {
+                                                      "type": "integer",
+                                                      "exclusiveMinimum": 0,
+                                                      "maximum": 9007199254740991
+                                                    }
+                                                  },
+                                                  "required": ["stream", "event"],
+                                                  "additionalProperties": false
+                                                }
+                                              },
+                                              "where": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": ["kind", "streams", "where"],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
+                                                "const": "no_case"
+                                              },
+                                              "costOfOneCase": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": ["kind", "costOfOneCase"],
+                                            "additionalProperties": false
+                                          }
+                                        ]
+                                      },
                                       {
                                         "type": "object",
                                         "properties": {
@@ -620,9 +933,7 @@
                                             "const": "seen"
                                           },
                                           "times": {
-                                            "type": "integer",
-                                            "exclusiveMinimum": 0,
-                                            "maximum": 9007199254740991
+                                            "type": "number"
                                           },
                                           "where": {
                                             "type": "string",
@@ -631,35 +942,8 @@
                                         },
                                         "required": ["kind", "times", "where"],
                                         "additionalProperties": false
-                                      },
-                                      {
-                                        "type": "object",
-                                        "properties": {
-                                          "kind": {
-                                            "type": "string",
-                                            "const": "no_case"
-                                          },
-                                          "costOfOneCase": {
-                                            "type": "string",
-                                            "minLength": 1
-                                          }
-                                        },
-                                        "required": ["kind", "costOfOneCase"],
-                                        "additionalProperties": false
                                       }
                                     ]
-                                  },
-                                  "harm": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  },
-                                  "comesAfter": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "integer",
-                                      "exclusiveMinimum": 0,
-                                      "maximum": 9007199254740991
-                                    }
                                   },
                                   "files": {
                                     "type": "array",
@@ -680,6 +964,26 @@
                                   "size": {
                                     "type": "string",
                                     "enum": ["small", "medium", "large"]
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "worth_doing"
+                                  },
+                                  "worth": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "harm": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "comesAfter": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
                                   },
                                   "request": {
                                     "not": {}
@@ -703,13 +1007,13 @@
                                   }
                                 },
                                 "required": [
-                                  "kind",
                                   "work",
-                                  "worth",
                                   "trouble",
-                                  "comesAfter",
                                   "files",
                                   "size",
+                                  "kind",
+                                  "worth",
+                                  "comesAfter",
                                   "requestTooLong"
                                 ],
                                 "additionalProperties": false

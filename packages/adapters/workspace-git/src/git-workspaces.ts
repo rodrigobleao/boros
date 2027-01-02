@@ -218,7 +218,6 @@ export class GitWorkspaces implements Workspaces {
 
   keptCandidate: Workspaces["keptCandidate"] = async (project, stream) =>
     keptCandidateOf(await this.existing(project, stream), `${BRANCH_PREFIX}${stream}`);
-
   renewCandidate: Workspaces["renewCandidate"] = async (project, stream, round) =>
     renewedOf(await this.existing(project, stream), project.repository, `${BRANCH_PREFIX}${stream}`, round);
 
@@ -256,6 +255,7 @@ export class GitWorkspaces implements Workspaces {
   listMovesOldestFirst = this.heldTrunk.listMovesOldestFirst;
   findCommitOnTrunk = this.heldTrunk.findCommitOnTrunk;
   listPathsChangedOnTrunk = this.heldTrunk.listPathsChangedOnTrunk;
+  listPathsOfLastChangesOnTrunk = this.heldTrunk.listPathsOfLastChangesOnTrunk;
   compareWithApprovedChange = this.keptCommits.compareWithApprovedChange;
   filesChangedSince = this.keptCommits.filesChangedSince;
   readJoinedPlaces = this.keptCommits.readJoinedPlaces;

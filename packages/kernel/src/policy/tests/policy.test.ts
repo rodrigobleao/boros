@@ -33,6 +33,14 @@ describe("the policy", () => {
       backup: { keepCount: 7, everyHours: 24 },
       updateTrial: { proveWithinMinutes: 15, maxEndsBeforeProof: 2 },
       health: { passMinutes: 15 },
+      issueOrder: {
+        work: { securityFlaw: 8, defectSeen: 8, defectNeverSeen: 4, improvement: 3, cleanUp: 1 },
+        streamsHarmed: { ofEach: 1, most: 5 },
+        issuesLetGoOn: { ofEach: 2, most: 6 },
+        weeksOpen: { ofEach: 1, most: 3 },
+        dividedBy: { small: 1, medium: 1.5, large: 2 },
+        filesInCommon: { lastChanges: 50, leftOutAboveShare: 1 / 3 },
+      },
     });
     expect(PolicySchema.safeParse({}).success).toBe(false);
   });

@@ -1,5 +1,5 @@
 import { type IssueFound, IssueFoundSchema } from "@boros/application";
-import { worthDoing } from "@boros/application/testing";
+import { workLeft, worthDoing } from "@boros/application/testing";
 
 export const COMMIT_THAT_WAS_READ = "0123456789abcdef0123456789abcdef01234567";
 export const LAST_LINE_ABOUT_ISSUES = "Nothing was closed and nothing was sent: the owner decides.";
@@ -24,6 +24,7 @@ export const ANSWERS_ABOUT_ISSUES = {
     commit: COMMIT_THAT_WAS_READ,
     points,
     missing: ["Maps are sold.", "Pens too."],
+    left: workLeft({ work: "security_flaw", flaw: { file: "src/shop.ts", quote: "const open = true" } }),
   },
   too_large: {
     kind: "too_large",
@@ -31,6 +32,7 @@ export const ANSWERS_ABOUT_ISSUES = {
       { title: "Books", trueWhenDone: "Books are sold." },
       { title: "Maps", trueWhenDone: "Maps are sold." },
     ],
+    left: workLeft({ files: [{ path: "src/maps.ts", isNew: true }], size: "large" }),
   },
   worth_doing: worthDoing(),
   not_known: { kind: "not_known", why: "the reader said nothing of it" },

@@ -1,4 +1,5 @@
 import {
+  orderOpenIssues,
   outlinesOf,
   ProjectOutlineSchema,
   quotasOf,
@@ -32,4 +33,8 @@ export async function describeService(call: Call): Promise<Reply> {
 
 export async function listIssuesFound(call: Call): Promise<Reply> {
   return { status: OK, body: await tellWhatIssuesCameTo(call.app, projectOf(call)) };
+}
+
+export async function listIssuesInOrder(call: Call): Promise<Reply> {
+  return { status: OK, body: await orderOpenIssues(call.app, projectOf(call)) };
 }

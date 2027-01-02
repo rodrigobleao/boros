@@ -44,7 +44,15 @@ describe("the whole answer of one issue", () => {
   const PROOF = ["  point: Books are sold.", '    proof, in src/books.test.ts: it("sells")'];
   const WORTH = [
     "  worth: Books are sold at a wrong price.",
-    "  trouble: seen 2 times: Two parks of the last month.",
+    "  trouble: the reader names what it harmed: books (event 2): Two parks of the last month.",
+  ];
+  const { left: _ofPartly, ...partlyDoneBefore } = ANSWERS.partly_done;
+  const { left: _ofLarge, ...tooLargeBefore } = ANSWERS.too_large;
+  const PARTS = [
+    "  part: Books",
+    "    true when it is done: Books are sold.",
+    "  part: Maps",
+    "    true when it is done: Maps are sold.",
   ];
 
   it.each<[string, object, string, string[]]>([
@@ -53,7 +61,43 @@ describe("the whole answer of one issue", () => {
       "partly done",
       ANSWERS.partly_done,
       "partly done",
+      [
+        `  commit: ${COMMIT}`,
+        ...PROOF,
+        "  missing: Maps are sold.",
+        "  missing: Pens too.",
+        "  work that is left: a flaw of security, small",
+        "    proof of the flaw, in src/shop.ts: const open = true",
+        "  trouble: the reader names what it harmed: books (event 2): Two parks of the last month.",
+        "  files: src/books.ts",
+      ],
+    ],
+    [
+      "partly done, by an answer that says nothing of the work that is left",
+      partlyDoneBefore,
+      "partly done",
       [`  commit: ${COMMIT}`, ...PROOF, "  missing: Maps are sold.", "  missing: Pens too."],
+    ],
+    ["too large, by an answer that says nothing of the work", tooLargeBefore, "too large", PARTS],
+    [
+      "worth doing, by an answer that says how many times it was seen",
+      worthDoing({
+        trouble: { kind: "seen", times: 2, where: "Two parks." },
+        work: "security_flaw",
+        flaw: ANSWERS.done.points[0]?.proof,
+      }),
+      "worth doing",
+      [
+        "  work: a flaw of security, small",
+        '    proof of the flaw, in src/books.test.ts: it("sells")',
+        "  worth: Books are sold at a wrong price.",
+        "  trouble: seen 2 times: Two parks.",
+        "  harm of carrying it out as it is written: none was found",
+        "  comes after: no other issue",
+        "  files: src/books.ts",
+        "  request:",
+        "    Sell each book at its price.",
+      ],
     ],
     [
       "out of date, as a file shows",
@@ -72,10 +116,10 @@ describe("the whole answer of one issue", () => {
       ANSWERS.too_large,
       "too large",
       [
-        "  part: Books",
-        "    true when it is done: Books are sold.",
-        "  part: Maps",
-        "    true when it is done: Maps are sold.",
+        ...PARTS,
+        "  work that is left: a defect, large",
+        "  trouble: the reader names what it harmed: books (event 2): Two parks of the last month.",
+        "  files: src/maps.ts (new)",
       ],
     ],
     [
@@ -151,6 +195,17 @@ describe("the whole answer of one issue", () => {
       STANDS,
       LAST_LINE,
     ]);
+  });
+
+  it("names every stream that the trouble harmed, each with its event", () => {
+    const streams = [
+      { stream: "books", event: 2 },
+      { stream: "maps", event: 7 },
+    ];
+    const answer = worthDoing({ trouble: { kind: "seen", streams, where: "Two parks." } });
+    expect(showWhole({ answer })).toContain(
+      "  trouble: the reader names what it harmed: books (event 2), maps (event 7): Two parks.",
+    );
   });
 
   it("is not cut, and lets no text command the terminal or add a line", () => {

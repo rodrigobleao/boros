@@ -7,6 +7,7 @@ import { kernelFolderFindings } from "../kernel-folders.ts";
 
 const FOLDERS_WITH_THEIR_ROW = [
   { folder: "effects", row: 1 },
+  { folder: "issues", row: 1 },
   { folder: "scheduling", row: 1 },
   { folder: "decide", row: 2 },
   { folder: "evolve", row: 2 },

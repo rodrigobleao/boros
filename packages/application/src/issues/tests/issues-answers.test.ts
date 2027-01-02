@@ -11,14 +11,12 @@ import {
   pointShown,
   proofInTest,
   TEST_OF_BOOKS,
+  tooLarge,
+  workLeft,
   worthDoing,
 } from "../../testing/readings-of-issues.ts";
 
 const NO_COMMIT = "d".repeat(40);
-const TWO_PARTS = [
-  { title: "Books", trueWhenDone: "Books are sold." },
-  { title: "Maps", trueWhenDone: "Maps are sold." },
-];
 
 async function readTwoIssues(answerOfFirst: (trunk: string) => unknown, suggestion?: unknown) {
   const under = issuesUnderReading({ issues: 2 });
@@ -37,7 +35,13 @@ describe("what a reader says of an issue, when its proofs hold", () => {
     ["done", (commit) => ({ kind: "done", commit, points: [pointShown(), pointShown("At a price.")] })],
     [
       "partly done",
-      (commit) => ({ kind: "partly_done", commit, points: [pointShown()], missing: ["No maps are sold."] }),
+      (commit) => ({
+        kind: "partly_done",
+        commit,
+        points: [pointShown()],
+        missing: ["No maps are sold."],
+        left: workLeft(),
+      }),
     ],
     ["the same as another", () => ({ kind: "same_as", issue: 2, adds: "The price of maps." })],
     [
@@ -56,7 +60,7 @@ describe("what a reader says of an issue, when its proofs hold", () => {
         proof: { kind: "commit", commit },
       }),
     ],
-    ["too large", () => ({ kind: "too_large", parts: TWO_PARTS })],
+    ["too large", () => tooLarge()],
     [
       "waiting for a decision",
       () => ({
@@ -101,6 +105,7 @@ describe("what a reader says of an issue, when its proofs hold", () => {
       kind: "done",
       commit,
       points: [pointShown(), { point: "Maps are sold." }],
+      left: workLeft(),
     }));
     expect(problems).toEqual([]);
     expect(first?.answer).toEqual({
@@ -108,6 +113,7 @@ describe("what a reader says of an issue, when its proofs hold", () => {
       commit: trunk,
       points: [pointShown()],
       missing: ["Maps are sold."],
+      left: workLeft(),
     });
   });
 
@@ -189,6 +195,7 @@ describe("what a reader says of an issue, when a proof does not hold", () => {
         commit,
         points: [pointShown("Books.", proofInTest({ quote: "sells a map at its price" }))],
         missing: ["Maps."],
+        left: workLeft(),
       }),
       NOT_IN_TEST,
     ],

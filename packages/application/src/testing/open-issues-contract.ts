@@ -1,7 +1,7 @@
 import { InstantSchema } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import type { ProjectConfig } from "../project/project.ts";
-import type { OpenIssues } from "../service/open-issues.ts";
+import type { BlockOfIssue, OpenIssues } from "../service/open-issues.ts";
 import type { WordsOfIssue } from "./open-issues.ts";
 
 export type OpenIssuesUnderTest = {
@@ -12,7 +12,8 @@ export type OpenIssuesUnderTest = {
   open(words: WordsOfIssue & { by?: string }): number;
   change(issue: number, words: WordsOfIssue): void;
   comment(issue: number, by: string, text: string): void;
-  close(issue: number): void;
+  close(issue: number, status?: BlockOfIssue["status"]): void;
+  block(issue: number, by: number | (BlockOfIssue & { readonly elsewhere: string })): void;
 };
 
 export type MakeOpenIssues = (limits: {
@@ -27,6 +28,7 @@ export function describeOpenIssues(name: string, make: MakeOpenIssues): void {
       open({ title: "Sell books" });
       expect(await openIssues.listOpenIssues(elsewhere)).toEqual({ issues: [], isWhole: true });
       expect(await openIssues.listCommentsOfIssue(elsewhere, 1)).toEqual([]);
+      expect(await openIssues.listBlocksOfIssue(elsewhere, 1)).toEqual([]);
     });
 
     it("lists what is open with any label, the oldest first, as it was written, and the same when asked again", async () => {
@@ -102,6 +104,50 @@ export function describeOpenIssues(name: string, make: MakeOpenIssues): void {
       }
       expect(new Set(seen.map(([ofBooks]) => ofBooks)).size).toBe(seen.length);
       expect(new Set(seen.map(([, ofMaps]) => ofMaps)).size).toBe(1);
+    });
+
+    it("tells when each issue was opened, whatever changed in it since", async () => {
+      const { openIssues, project, open, change } = await make({});
+      const books = open({ title: "Sell books" });
+      open({ title: "Sell maps" });
+      const readInstants = async () =>
+        (await openIssues.listOpenIssues(project)).issues.map(({ openedAt }) => openedAt);
+      const [first, second] = await readInstants();
+      expect(second).toBeGreaterThan(first ?? Number.POSITIVE_INFINITY);
+      change(books, { title: "Sell old books" });
+      expect(await readInstants()).toEqual([first, second]);
+    });
+
+    it("tells what blocks an issue, open or closed and how, also in another repository, and the same when asked again", async () => {
+      const { openIssues, project, open, close, block } = await make({});
+      const [books, maps, pens, ink, alone] = ["books", "maps", "pens", "ink", "paper"].map((title) =>
+        open({ title }),
+      );
+      if (books === undefined || maps === undefined || pens === undefined || ink === undefined) return;
+      const elsewhere = { number: books, elsewhere: "acme/paper", status: "open" } as const;
+      for (const by of [maps, pens, ink, elsewhere]) block(books, by);
+      close(pens);
+      close(ink, "closed_as_not_planned");
+
+      const { issues } = await openIssues.listOpenIssues(project);
+      expect(issues.map(({ number, mayBeBlocked }) => [number, mayBeBlocked])).toEqual([
+        [books, true],
+        [maps, false],
+        [alone, false],
+      ]);
+      const blocks = await openIssues.listBlocksOfIssue(project, books);
+      expect(blocks).toEqual([
+        { number: maps, status: "open" },
+        { number: pens, status: "closed" },
+        { number: ink, status: "closed_as_not_planned" },
+        elsewhere,
+      ]);
+      expect(await openIssues.listBlocksOfIssue(project, books)).toEqual(blocks);
+      expect(await openIssues.listBlocksOfIssue(project, maps)).toEqual([]);
+
+      block(maps, pens);
+      const onlyClosed = (await openIssues.listOpenIssues(project)).issues[1];
+      expect(onlyClosed).toMatchObject({ number: maps, mayBeBlocked: true });
     });
 
     it("says that the list is not whole when there may be more than it reads, and leaves out the newest", async () => {

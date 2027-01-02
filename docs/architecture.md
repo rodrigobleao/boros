@@ -129,6 +129,7 @@ The rows are the order of the folders, from the top.
 | Row  | Folder       | What lives there                                                                                           |
 | ---- | ------------ | ---------------------------------------------------------------------------------------------------------- |
 | 1    | `effects`    | What an event makes the stream ask of the outside, as data: runs, gates, reviews, the analyst              |
+| 1    | `issues`     | The order of the open issues: which may be taken, what blocks one, and its points                          |
 | 1    | `scheduling` | What is decided over several streams: which may start, the line into the trunk, a shared cause, a revisit  |
 | 2    | `decide`     | The answer to a command: the events that it records, or why it is refused                                  |
 | 2    | `evolve`     | The state after an event, and no rule                                                                      |
@@ -150,7 +151,7 @@ The rows are the order of the folders, from the top.
 | Row  | Folder          | What lives there                                                                                  |
 | ---- | --------------- | ------------------------------------------------------------------------------------------------- |
 | 1    | `improve`       | The daily reading, the shelving of parked workspaces, and the look that proposed, not in use      |
-| 1    | `issues`        | The reading of the open issues: which are due, what the agent is told, and what judges its answer |
+| 1    | `issues`        | The open issues: which are due to be read, what judges an answer, and the order of them           |
 | 2    | `service`       | The front, the inbox, steering, the loop that starts ready streams, and the dispatch of effects   |
 | 3    | `notifications` | What waits for the owner of a project, and the silence of a forge: its wait, trouble and end      |
 | 3    | `pauses`        | What is under way in the scope of a pause, and the use case that gives one and ends it            |
@@ -2454,6 +2455,7 @@ It answers what went wrong and each answer that was dropped, and its caller tell
   The port `OpenIssues` lists what is open with any label, where `Inbox` lists only what asks for work.
   It gives the issues opened by one of `authors` and the comments of those alone, so the text of anyone else reaches no agent.
   A comment that holds a mark of boros is its own and is left out.
+  Of each issue it also says when it was opened and whether anything ever blocked it at the forge, and `listBlocksOfIssue` says what: the number, the repository when it is another one, and whether it is open, closed, or closed as not planned.
   The comments are asked for the issues that are about to be read, and once for each time that an issue with an answer moved.
   One that moved and says what it said, as after a comment of someone who is not in `authors`, is recorded by that look as `unchanged`, with its new instant of change, and no later look compares it until it moves again.
   A list longer than the adapter reads is told as not whole, and the newest issues are the ones left out.
@@ -2467,8 +2469,10 @@ It answers what went wrong and each answer that was dropped, and its caller tell
   It is the list that the look needs anyway, and the forge is asked nothing more: a look that lists nothing, as once the issues of the day are read, closes nothing, and a later one does.
 
 - **Which are read.**
-  The ones with no answer come first, the oldest first, and then the ones whose answer is out of date, the one read longest ago first.
+  The ones that carry the label of the project come before all the others, in letters of any case, so that a label is all that an issue needs.
+  Among these, and then among the others, the ones with no answer come first, the oldest first, and then the ones whose answer is out of date, the one read longest ago first.
   An answer is out of date at once when the title, the text, the labels or a comment that counts changed, which a digest kept with it tells.
+  An answer that was written before boros asked for the work that is left, or for the streams that a trouble harmed, is read as it was and is out of date at once.
   It is out of date after `DAYS_BEFORE_READ_AGAIN` days when the trunk changed a file that it names as proof or as one to touch, and an answer `done` never is for that cause.
   An answer `not_known` is out of date after as many days, but for one that an older boros dropped because its request was too long, which is out of date at once.
   It is known by its reason, in either of the two forms that such a boros wrote, and is read again so once: no later boros writes them, so the usual rules hold for the answer that takes its place, whatever it is.
@@ -2481,7 +2485,7 @@ It answers what went wrong and each answer that was dropped, and its caller tell
   What both runs consumed and the answers are recorded in one transaction, which ends the round: until then the next boros takes both answers from their runs.
 
 - **What the agent is told.**
-  Each issue as one line of JSON, said to be data; the trunk at that commit; the other open issues by number and title; the streams that are open; and what the log counts in `DAYS_COUNTED_FOR_ISSUES` days.
+  Each issue as one line of JSON, said to be data; the trunk at that commit; the other open issues by number and title; the streams that are open; and what the log counts in `DAYS_COUNTED_FOR_ISSUES` days, each count with the streams and the numbers of its newest events.
   It goes by the route and the limits of the daily reading, and waits while the disk is short.
 
 - **What a program does with the answer.**
@@ -2495,7 +2499,8 @@ It answers what went wrong and each answer that was dropped, and its caller tell
   One that is too long again, empty or missing leaves its answer without a request, with the length of the first one, and so does a run that failed, was put off or answered in another form, which is told as a trouble.
   None of these drops the answer, asks a third time or puts the round off.
   It stands and goes out of date as any other answer, and is not told as dropped.
-  A `done` with a point that has no proof is recorded as `partly_done`.
+  A `done` with a point that has no proof is recorded as `partly_done`, with the work that is left, which the answer has to say then.
+  `worth_doing`, `partly_done` and `too_large` say the kind of the work, its size, its files and the streams that its trouble harmed, and a flaw of security has to quote what shows it on the trunk.
   A run that failed is asked once more, and then its issues are `not_known`; one that its runtime put off counts for no issue, and a new round asks once the wait is over.
   A runtime that says until when it holds a run puts the round off at once, until the first of its models is free, and the forge is asked nothing meanwhile; one that says no instant is asked once more first.
   The newest answer of an issue stands, and the earlier ones stay in the log.
@@ -2511,6 +2516,55 @@ It answers what went wrong and each answer that was dropped, and its caller tell
   What the readings consumed is counted over `DAYS_OF_READINGS_COUNTED` days, from every run that was asked, the ones that asked for shorter requests included.
   `packages/cli/src/reports/issues-found.ts` prints it without what commands a terminal, each text cut to a line in the list and whole for one issue, and ends by saying that nothing was closed or sent and that the owner decides.
   The digest that an answer is compared by is not shown.
+
+## The order of the open issues
+
+`orderOpenIssues`, in `packages/application/src/issues/issues-order.ts`, puts the open issues that carry the label of a project in one order, and starts nothing from it.
+The rule is `orderIssuesByPoints`, a pure function in `packages/kernel/src/issues/issue-order.ts`: an agent brought the facts, and the same facts give the same order.
+It is made anew each time it is asked for, and nothing of it is recorded.
+A project whose file does not ask for the reading has none, and the forge is asked nothing.
+An owner changes it at the forge, by the label of the project, by a block between two issues, and by the labels `p1` and `p3`; labels are compared in letters of any case.
+
+- **Which may be taken.**
+  One with an answer that stands and says `worth_doing`, `partly_done` or `too_large`, that no open issue blocks, and that has no file in common with an open stream.
+  Every other one is listed apart with each of its reasons, and with its points when its answer says what to do.
+
+- **The points.**
+  They are the sum of the parts below, divided by the size of the work.
+  The numbers are policy: the key `issueOrder`, whose usual values are in `packages/kernel/src/policy/issue-order-weights.ts`, and `boros issues --order` prints the ones that it used.
+
+  | Part       | What gives it                                                                                                                | Its numbers in `issueOrder` |
+  | ---------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+  | The work   | Its kind: a flaw of security, a defect that harmed a stream in the last days, any other defect, an improvement or a clean-up | `work`                      |
+  | The harm   | Each stream that its trouble harmed in the last `DAYS_COUNTED_FOR_ISSUES` days, up to a most                                 | `streamsHarmed`             |
+  | What waits | Each issue with the label that waits for it, directly or through others, up to a most                                        | `issuesLetGoOn`             |
+  | The age    | Each whole week since it was opened, up to a most                                                                            | `weeksOpen`                 |
+  | The size   | Small, medium or large work: the sum of the parts above is divided by it                                                     | `dividedBy`                 |
+
+  A defect that was seen never has fewer points than one that was not: the policy refuses such numbers.
+  A stream counts as harmed when the log of the project holds the event that the answer points to, in those days.
+  An answer that names a stream by what is no id of one, or by a key, is dropped, as is one whose new file has a path that holds a key or is too long, and one that names more streams or files than `MOST_STREAMS_HARMED` and `MOST_FILES_OF_WORK`.
+
+- **The places.**
+  An issue has at least the points of the best issue that waits for it, and names the one that it has them from.
+  The label `p1` puts an issue before all the others and `p3` after them, and the lower number wins a tie.
+
+- **The blocks.**
+  They are the ones of the forge, asked only for an issue that ever had one, and the `comesAfter` of an answer.
+  A `comesAfter` that lies on a circle counts for nothing.
+  An issue is free once each issue that blocks it is closed, and one that was closed as not planned is named beside it, since the work may lack its base.
+  A circle at the forge keeps its issues out and is told as a trouble with their numbers, and so is a block by an issue that does not carry the label or is in another repository, which nobody would ever lift.
+
+- **The files in common.**
+  The files of the answer are compared with what each open stream sealed, with the paths of its plan, and with the files of the answer about each issue that its request names.
+  A file that too large a share of the last commits of the trunk touched, as this one, counts for nothing: `filesInCommon`, in the same key, holds the share and how many commits are read.
+  The commits are read from the copy of the trunk that boros has, and the remote is not asked for them.
+
+- **What is shown.**
+  `boros issues --order`, its `--json` and `GET /v1/projects/{project}/issues/order` all answer from `orderOpenIssues`: the order, the issues apart with their reasons, the troubles, and the numbers of the policy that were used.
+  `packages/cli/src/reports/issues-in-order.ts` prints it, with the parts of each sum in words and an issue that has several reasons under each of them.
+  A project that does not ask for the reading, and an order that could not be made, are said in `state`, with the reason.
+  The forge is only read.
 
 ## Stopping a stream, and taking it up again
 

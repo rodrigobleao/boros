@@ -1,6 +1,7 @@
 import { InstantSchema } from "@boros/kernel";
 import type { ProjectConfig } from "../project/project.ts";
 import {
+  type BlockOfIssue,
   type CommentOfIssue,
   type OpenIssue,
   type OpenIssues,
@@ -10,12 +11,20 @@ import {
 
 export type WordsOfIssue = Partial<Pick<OpenIssue, "title" | "text" | "labels" | "page">>;
 
-type IssueWritten = OpenIssue & { readonly by: string; readonly comments: readonly CommentOfIssue[] };
+type IssueWritten = Omit<OpenIssue, "mayBeBlocked"> & {
+  readonly by: string;
+  readonly comments: readonly CommentOfIssue[];
+  readonly status: BlockOfIssue["status"];
+  readonly blockedBy: readonly BlockRecorded[];
+};
+
+type BlockRecorded = number | (BlockOfIssue & { readonly elsewhere: string });
 
 export class FakeOpenIssues implements OpenIssues {
   private readonly written = new Map<string, readonly IssueWritten[]>();
   private changes = 0;
   readonly commentsAskedOf: number[] = [];
+  readonly blocksAskedOf: number[] = [];
   timesListed = 0;
   mostListed = Number.POSITIVE_INFINITY;
   onList: () => void = () => {};
@@ -34,11 +43,16 @@ export class FakeOpenIssues implements OpenIssues {
     this.written.set(issues?.repository ?? "", written);
   }
 
-  open(project: ProjectConfig, { by = "ana", ...words }: WordsOfIssue & { by?: string } = {}): number {
+  open(
+    project: ProjectConfig,
+    { by = "ana", ...words }: WordsOfIssue & { by?: string; openedAt?: OpenIssue["openedAt"] } = {},
+  ): number {
     const written = this.issuesOf(project);
     const number = (written.at(-1)?.number ?? 0) + 1;
-    const issue = { number, title: `Issue ${number}`, text: "", labels: [], changedAt: this.nextChange() };
-    this.keep(project, [...written, { ...issue, ...words, by, comments: [] }]);
+    const issue = { number, title: `Issue ${number}`, text: "", labels: [] };
+    const now = this.nextChange();
+    const opened = { openedAt: now, ...words, changedAt: now, by, comments: [], blockedBy: [] };
+    this.keep(project, [...written, { ...issue, ...opened, status: "open" }]);
     return number;
   }
 
@@ -59,20 +73,41 @@ export class FakeOpenIssues implements OpenIssues {
     this.rewrite(project, issue, (was) => ({ ...was, comments: [...was.comments, written] }));
   }
 
-  close(project: ProjectConfig, issue: number): void {
-    const left = this.issuesOf(project).filter(({ number }) => number !== issue);
-    this.keep(project, left);
+  close(project: ProjectConfig, issue: number, status: BlockOfIssue["status"] = "closed"): void {
+    this.rewrite(project, issue, (was) => ({ ...was, status }));
+  }
+
+  reopen(project: ProjectConfig, issue: number): void {
+    this.rewrite(project, issue, (was) => ({ ...was, status: "open" }));
+  }
+
+  block(project: ProjectConfig, issue: number, by: BlockRecorded): void {
+    this.rewrite(project, issue, (was) => ({ ...was, blockedBy: [...was.blockedBy, by] }));
   }
 
   async listOpenIssues(project: ProjectConfig): Promise<OpenIssuesListed> {
     this.timesListed += 1;
     this.onList();
-    const written = this.issuesOf(project);
+    const written = this.issuesOf(project).filter(({ status }) => status === "open");
     const issues = written
       .slice(0, this.mostListed)
       .filter(({ by }) => project.issues?.authors.includes(by))
-      .map(({ by: _by, comments: _comments, ...issue }): OpenIssue => issue);
+      .map(({ by: _by, comments: _comments, status: _status, blockedBy, ...issue }): OpenIssue => {
+        return { ...issue, mayBeBlocked: blockedBy.length > 0 };
+      });
     return { issues, isWhole: written.length < this.mostListed };
+  }
+
+  async listBlocksOfIssue(project: ProjectConfig, issue: number): Promise<readonly BlockOfIssue[]> {
+    this.blocksAskedOf.push(issue);
+    const written = this.issuesOf(project);
+    const blockedBy = written.find(({ number }) => number === issue)?.blockedBy ?? [];
+    return blockedBy.flatMap((block): BlockOfIssue[] => {
+      if (typeof block !== "number") return [block];
+      return written
+        .filter(({ number }) => number === block)
+        .map(({ number, status }) => ({ number, status }));
+    });
   }
 
   async listCommentsOfIssue(project: ProjectConfig, issue: number): Promise<readonly CommentOfIssue[]> {

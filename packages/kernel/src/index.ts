@@ -13,6 +13,8 @@ export {
   SequenceSchema,
 } from "./envelope/event.ts";
 export { evolve } from "./evolve/evolve.ts";
+export * from "./issues/issue-order.ts";
+export * from "./issues/work-of-issue.ts";
 export {
   type AddedLine,
   addedLinesOfPatch,
@@ -133,6 +135,7 @@ export { changedPathsOutsideStep, MAX_NAMED_OUTSIDE_PATHS, type Outside } from "
 export { type UnnoticedChanges, UnnoticedChangesSchema } from "./plan/unnoticed.ts";
 export { DiskSchema, isDiskShort, MAX_DISK_FLOOR_GIGABYTES } from "./policy/disk.ts";
 export type { Forecast, MergedStream } from "./policy/forecast.ts";
+export { type IssueOrderWeights, IssueOrderWeightsSchema } from "./policy/issue-order-weights.ts";
 export { type Policy, PolicySchema } from "./policy/policy.ts";
 export { POLICY_HASH_CHARS, type PolicyHash, PolicyHashSchema } from "./policy/policy-hash.ts";
 export { type Opening, policyOfStream, type StartConditions } from "./policy/request.ts";
@@ -228,16 +231,7 @@ export {
 } from "./shared/refused-lines.ts";
 export { isThisMachine } from "./shared/this-machine.ts";
 export { MAX_TIMER_DELAY_MS, timerDelayMs } from "./shared/timer.ts";
-export {
-  BYTES_PER_GIGABYTE,
-  HOURS_PER_DAY,
-  MICRO_USD_PER_USD,
-  MINUTES_PER_HOUR,
-  MS_PER_DAY,
-  MS_PER_MINUTE,
-  MS_PER_SECOND,
-  SECONDS_PER_MINUTE,
-} from "./shared/units.ts";
+export * from "./shared/units.ts";
 export {
   type AnalysisOutcome,
   type Answer,

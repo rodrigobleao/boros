@@ -146,6 +146,18 @@ export class MemoryRepository {
     return changeBetween(this.filesOf(since), this.filesOf(trunk)).paths;
   };
 
+  listPathsOfLastChangesOnTrunk: ReaderOfTrunk["listPathsOfLastChangesOnTrunk"] = async (_, mostChanges) => {
+    const line = this.lineOf(this.trunk);
+    const changes = line.map((commit, place) => {
+      const parent = line[place - 1];
+      return changeBetween(parent === undefined ? new Map() : this.filesOf(parent), this.filesOf(commit));
+    });
+    return changes
+      .map(({ paths }) => paths)
+      .reverse()
+      .slice(0, mostChanges);
+  };
+
   /** Where the line of a commit left the trunk: the newest commit that both grew from. */
   forkOf(commit: CommitId): CommitId {
     return this.findNewestCommitUnder(commit, []);

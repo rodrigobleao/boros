@@ -10,6 +10,11 @@ import { EXIT_FAILED, EXIT_OK, SHORT_COMMIT_CHARS } from "../constants.ts";
 
 type Say = (line: string) => void;
 
+export function sayEachLine(say: Say, lines: readonly string[]): number {
+  for (const line of lines) say(line);
+  return EXIT_OK;
+}
+
 function describeResultOfRequest(result: RequestResult): string {
   switch (result.kind) {
     case "after_refused":

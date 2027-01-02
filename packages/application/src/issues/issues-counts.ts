@@ -1,20 +1,35 @@
-import { type Instant, MS_PER_DAY } from "@boros/kernel";
+import type { Instant, StreamId } from "@boros/kernel";
 import type { StoredEvent } from "../ports.ts";
-import { countWithNoun } from "../shared/text.ts";
+import type { WorkOfIssue } from "../reports/issue-answer.ts";
+import { startOfLastDays } from "../shared/last-days.ts";
+import { countWithNoun, keepFirstTextsThatFit } from "../shared/text.ts";
 
 export const DAYS_COUNTED_FOR_ISSUES = 30;
+export const MOST_EVENTS_NAMED_OF_A_COUNT = 10;
+export const MAX_COUNTS_OF_LOG_CHARS = 20_000;
 
 const NO_CASE_IS_NO_VERDICT =
   "A trouble that these counts and the history of the trunk do not show has no case there. Say so of an issue that is about one, and say what one case would cost: that alone does not make the issue worthless.";
 
 type Body = StoredEvent["body"];
 
-function countEachName(names: readonly string[]): string[] {
-  const counted = new Map<string, number>();
-  for (const name of names) counted.set(name, (counted.get(name) ?? 0) + 1);
-  return [...counted]
-    .sort(([, one], [, other]) => other - one)
-    .map(([name, count]) => `- ${name}: ${countWithNoun(count, "time")}`);
+type EventCounted = { readonly name: string; readonly meta: StoredEvent["meta"] };
+
+function describeNewestEvents(events: readonly EventCounted[]): string {
+  const newestFirst = events.toSorted((one, other) => other.meta.occurredAt - one.meta.occurredAt);
+  const named = newestFirst
+    .slice(0, MOST_EVENTS_NAMED_OF_A_COUNT)
+    .map(({ meta }) => `${meta.stream} event ${meta.sequence}`);
+  const older = events.length - named.length;
+  return [...named, ...(older === 0 ? [] : [`${older} older`])].join(", ");
+}
+
+function countEachName(events: readonly EventCounted[]): string[] {
+  return [...Map.groupBy(events, ({ name }) => name)]
+    .sort(([, one], [, other]) => other.length - one.length)
+    .map(([name, ofName]) => {
+      return `- ${name}: ${countWithNoun(ofName.length, "time")}: ${describeNewestEvents(ofName)}`;
+    });
 }
 
 function nameWhatIsCounted(body: Body): string | undefined {
@@ -38,16 +53,38 @@ function nameWhatIsCounted(body: Body): string | undefined {
   }
 }
 
+function listEventsOfDaysCounted(
+  histories: readonly (readonly StoredEvent[])[],
+  now: Instant,
+): readonly StoredEvent[] {
+  const since = startOfLastDays(now, DAYS_COUNTED_FOR_ISSUES);
+  return histories.flat().filter(({ meta }) => meta.occurredAt >= since);
+}
+
+export function findStreamsHarmedLately(
+  trouble: WorkOfIssue["trouble"],
+  histories: readonly (readonly StoredEvent[])[],
+  now: Instant,
+): ReadonlySet<StreamId> {
+  if (trouble.kind === "no_case") return new Set();
+  const harmed = listEventsOfDaysCounted(histories, now).filter(({ meta }) =>
+    trouble.streams.some(({ stream, event }) => stream === meta.stream && event === meta.sequence),
+  );
+  return new Set(harmed.map(({ meta }) => meta.stream));
+}
+
 export function describeCountsOfLog(histories: readonly (readonly StoredEvent[])[], now: Instant): string {
-  const since = now - DAYS_COUNTED_FOR_ISSUES * MS_PER_DAY;
-  const names = histories
-    .flat()
-    .filter(({ meta }) => meta.occurredAt >= since)
-    .flatMap(({ body }) => nameWhatIsCounted(body) ?? []);
-  const counts = names.length === 0 ? ["- nothing"] : countEachName(names);
+  const events = listEventsOfDaysCounted(histories, now).flatMap(({ body, meta }): EventCounted[] => {
+    const name = nameWhatIsCounted(body);
+    return name === undefined ? [] : [{ name, meta }];
+  });
+  const counts = events.length === 0 ? ["- nothing"] : countEachName(events);
+  const fitting = keepFirstTextsThatFit(counts, "\n", MAX_COUNTS_OF_LOG_CHARS);
+  const leftOut = counts.length - fitting.length;
   return [
-    `What the log of the work on this project counts in the last ${DAYS_COUNTED_FOR_ISSUES} days:`,
-    ...counts,
+    `What the log of the work on this project counts in the last ${DAYS_COUNTED_FOR_ISSUES} days, each with its newest events, by the stream and the number of the event in it:`,
+    ...fitting,
+    ...(leftOut === 0 ? [] : [`${countWithNoun(leftOut, "rarer count")} left out, for these to fit.`]),
     NO_CASE_IS_NO_VERDICT,
   ].join("\n");
 }

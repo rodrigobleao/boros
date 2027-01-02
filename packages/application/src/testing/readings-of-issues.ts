@@ -27,14 +27,26 @@ export const proofInTest = (told: object = {}) => ({ file: TEST_OF_BOOKS, quote:
 
 export const pointShown = (point = "Books are sold.", proof: object = proofInTest()) => ({ point, proof });
 
-export const worthDoing = (told: object = {}) => ({
-  kind: "worth_doing",
+export const workLeft = (told: object = {}) => ({
   work: "defect",
-  worth: "Books are sold at a wrong price.",
-  trouble: { kind: "seen", times: 2, where: "Two parks of the last month." },
-  comesAfter: [],
+  trouble: { kind: "seen", streams: [{ stream: "books", event: 2 }], where: "Two parks of the last month." },
   files: [{ path: BOOKS_FILE, isNew: false }],
   size: "small",
+  ...told,
+});
+
+export const tooLarge = (told: object = {}) => ({
+  kind: "too_large",
+  parts: ["Books", "Maps"].map((title) => ({ title, trueWhenDone: `${title} are sold.` })),
+  left: workLeft({ files: [] }),
+  ...told,
+});
+
+export const worthDoing = (told: object = {}) => ({
+  kind: "worth_doing",
+  ...workLeft(),
+  worth: "Books are sold at a wrong price.",
+  comesAfter: [],
   request: "Sell each book at its price.",
   ...told,
 });

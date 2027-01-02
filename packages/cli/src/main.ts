@@ -1,4 +1,11 @@
-import { quotasOf, reportOn, streamOf, summaryOver, tellWhatIssuesCameTo } from "@boros/application";
+import {
+  orderOpenIssues,
+  quotasOf,
+  reportOn,
+  streamOf,
+  summaryOver,
+  tellWhatIssuesCameTo,
+} from "@boros/application";
 import { backup, rehearse, restore } from "./backups/backup.ts";
 import { carryOutCommandLine } from "./commands/command-line.ts";
 import { overview, submit, tell, workUntilToldToStop } from "./commands/commands.ts";
@@ -37,6 +44,7 @@ process.exitCode = await carryOutCommandLine(
     loadAccess,
     loadSettings,
     makeDataFolder,
+    orderOpenIssues,
     overview,
     putRuntimeBack,
     quotasOf,

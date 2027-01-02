@@ -184,6 +184,7 @@ describe("the issues of GitHub, put together", () => {
         title: "Sell books",
         user: { login: "ana" },
         labels: [],
+        created_at: "2026-12-28T09:00:00Z",
         updated_at: "2026-12-28T09:00:00Z",
       };
       const asked: string[] = [];

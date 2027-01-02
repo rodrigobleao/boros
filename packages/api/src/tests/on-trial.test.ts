@@ -95,7 +95,7 @@ describe("a boros that has not proved itself yet", () => {
     await askForSearch();
     provedItself = false;
     const readings = ROUTES.filter(({ method, feed }) => method === "GET" && !feed);
-    expect(readings).toHaveLength(10);
+    expect(readings).toHaveLength(11);
     for (const { id, path } of readings) {
       const filled = path.replace("{project}", TEST_PROJECT.id).replace("{stream}", "search");
       expect((await served.call("ana", "GET", `/v1${filled}`)).status, id).toBe(200);

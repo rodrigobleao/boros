@@ -81,7 +81,13 @@ describe("the usage text", () => {
 
   it("says that issues lists what was found of the open issues or shows one whole, and changes nothing", () => {
     expect(USAGE.replace(/\s+/g, " ")).toContain(
-      "consumed issues [<number>] [--json] list what an agent found of the open issues of the project, when its file says read in its issues: how many are open and wait to be read, what the readings of the last 7 days consumed, and, by kind of answer, each issue that was read; with a number, the whole answer of that issue, with what shows it and the request written again; no issue is closed or changed and no stream is opened from it: the owner decides stop ",
+      "consumed issues [<number>] [--json] list what an agent found of the open issues of the project, when its file says read in its issues: how many are open and wait to be read, what the readings of the last 7 days consumed, and, by kind of answer, each issue that was read; with a number, the whole answer of that issue, with what shows it and the request written again; no issue is closed or changed and no stream is opened from it: the owner decides issues --order ",
+    );
+  });
+
+  it("says that issues --order puts the issues in one order, what an owner may do about it, and that nothing starts", () => {
+    expect(USAGE.replace(/\s+/g, " ")).toContain(
+      " issues --order [--json] put the open issues that carry the label of the project in one order, the one to take first at the top, each with its points and what gave them; then list the ones that may not be taken now, by reason; then the numbers of the policy that were used; the label p1 puts an issue before all the others, p3 after them, and one that is blocked at the forge waits; nothing is started from it stop ",
     );
   });
 

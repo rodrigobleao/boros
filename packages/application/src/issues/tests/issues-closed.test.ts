@@ -96,7 +96,7 @@ describe("an issue that needs a decision and was closed", () => {
     const { openIssues, project, numbersAsked } = under;
     openIssues.close(project, 1);
     await lookLater(under);
-    expect(openIssues.open(project)).toBe(1);
+    openIssues.reopen(project, 1);
     await lookLater(under);
     expect(numbersAsked()).toEqual([[1], [1]]);
     expect(await listWaiting(under)).toEqual([1]);

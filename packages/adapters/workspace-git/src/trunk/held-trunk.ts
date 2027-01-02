@@ -3,11 +3,17 @@ import { compareWithApprovedCommit } from "../reading/approved-change.ts";
 import { listFilesOfCommit, listMovesInHistory } from "../reading/files-and-moves.ts";
 import { listFilesChangedSince } from "../reading/files-changed.ts";
 import { readJoinedPlacesAgain } from "./joined-clash.ts";
+import { listPathsOfLastChanges } from "./last-changes.ts";
 import { findCommitInHistory, listPathsChangedInHistory, readTrunkFile } from "./trunk-reading.ts";
 
 type ReaderOfHeldTrunk = Pick<
   Workspaces,
-  "trunkFile" | "listFilesOfTrunk" | "listMovesOldestFirst" | "findCommitOnTrunk" | "listPathsChangedOnTrunk"
+  | "trunkFile"
+  | "listFilesOfTrunk"
+  | "listMovesOldestFirst"
+  | "findCommitOnTrunk"
+  | "listPathsChangedOnTrunk"
+  | "listPathsOfLastChangesOnTrunk"
 >;
 
 type ReaderOfKeptCommits = Pick<
@@ -40,5 +46,7 @@ export function answerFromHeldTrunk(makeRepositoryReady: MakeRepositoryReady): R
       makeRepositoryReady(project).then(() => findCommitInHistory(project, named, trunk)),
     listPathsChangedOnTrunk: (project, since, trunk) =>
       makeRepositoryReady(project).then(() => listPathsChangedInHistory(project, since, trunk)),
+    listPathsOfLastChangesOnTrunk: (project, mostChanges) =>
+      makeRepositoryReady(project).then(() => listPathsOfLastChanges(project, mostChanges)),
   };
 }

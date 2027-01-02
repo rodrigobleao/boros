@@ -4,6 +4,7 @@ import {
   issuesUnderReading,
   projectWhoseIssuesAreRead,
   RecordedTroubles,
+  tooLarge,
 } from "@boros/application/testing";
 import { MS_PER_DAY } from "@boros/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,10 +13,7 @@ import { ReadingsInTurn } from "../readings-in-turn.ts";
 
 const OF_SHOP = "the reading of the open issues of the project shop";
 const OF_BLOG = "the reading of the open issues of the project blog";
-const TOO_LARGE = {
-  kind: "too_large",
-  parts: ["Books", "Maps"].map((title) => ({ title, trueWhenDone: `${title} are sold.` })),
-};
+const TOO_LARGE = tooLarge();
 
 function shopAndBlogWithIssues(perDay = 40) {
   const under = issuesUnderReading({ issues: 1, read: { perDay } });

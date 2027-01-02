@@ -1,6 +1,7 @@
+import { KINDS_OF_ISSUE_WORK, SIZES_OF_ISSUE_WORK } from "@boros/kernel";
 import { z } from "zod";
 import {
-  KINDS_OF_ISSUE_WORK,
+  MOST_STREAMS_HARMED,
   NeedsDecisionSchema,
   OutOfDateSchema,
   PartlyDoneSchema,
@@ -8,17 +9,18 @@ import {
   RequestOfReaderSchema,
   SaidWorthDoingSchema,
   SameAsSchema,
-  SIZES_OF_ISSUE_WORK,
   SuggestionOfReaderSchema,
   TooLargeSchema,
   WordsOfAnswerSchema,
 } from "../reports/issue-answer.ts";
 import { HOW_LONG_A_REQUEST_IS } from "../shared/text.ts";
+import { DAYS_COUNTED_FOR_ISSUES } from "./issues-counts.ts";
 
 const SaidDoneSchema = z.object({
   kind: z.literal("done"),
   commit: z.string(),
   points: z.array(z.object({ point: WordsOfAnswerSchema, proof: ProofInFileSchema.optional() })),
+  left: PartlyDoneSchema.shape.left.optional(),
 });
 
 const SaidOfIssueSchema = z.discriminatedUnion("kind", [
@@ -78,13 +80,71 @@ const PROOF = describeObject({ file: FILE, quote: QUOTE });
 const COMMIT = describeText("The id of the commit of the trunk that did it");
 const POINT = describeText("One thing that the issue asks, in a sentence");
 
-const DONE = describeKind("done", {
-  commit: COMMIT,
-  points: describeList(
-    "Each thing that the issue asks, all of them, with what shows that it is there. Leave the proof out of one that nothing shows: the issue is then partly done",
-    describeObject({ point: POINT, proof: PROOF }, ["proof"]),
+const TROUBLE: JsonSchema = {
+  description: `Whether the trouble that the issue is about harmed a stream in the last ${DAYS_COUNTED_FOR_ISSUES} days, by the log`,
+  anyOf: [
+    describeKind("seen", {
+      streams: describeList(
+        `Each stream that it harmed, once, with an event that shows it. A program looks for each event, and a stream whose event is not there, or is older, counts for nothing. At most ${MOST_STREAMS_HARMED}`,
+        describeObject({
+          stream: describeText("The name of the stream"),
+          event: {
+            type: "integer",
+            description:
+              "The number of the event in the log of that stream, as the counts of the log give it",
+          },
+        }),
+      ),
+      where: describeText("Where you saw it, and over how long"),
+    }),
+    describeKind("no_case", {
+      costOfOneCase: describeText("It harmed no stream in those days: what one case would cost"),
+    }),
+  ],
+};
+
+const WORK_FIELDS = {
+  work: {
+    type: "string",
+    enum: KINDS_OF_ISSUE_WORK,
+    description:
+      "The kind of the work. A security_flaw is a way in or a leak that exists on the trunk, and flaw shows it. A new guard is an improvement",
+  },
+  flaw: {
+    ...PROOF,
+    description: "What shows a security_flaw in the code. Leave it out for any other kind",
+  },
+  trouble: TROUBLE,
+  files: describeList(
+    "The files that the work would touch",
+    describeObject({
+      path: FILE,
+      isNew: {
+        type: "boolean",
+        description: "Whether the work would make the file, which is not there yet",
+      },
+    }),
   ),
+  size: { type: "string", enum: SIZES_OF_ISSUE_WORK },
+};
+
+const describeWorkAsked = (description: string): JsonSchema => ({
+  ...describeObject(WORK_FIELDS, ["flaw"]),
+  description,
 });
+
+const DONE = describeKind(
+  "done",
+  {
+    commit: COMMIT,
+    points: describeList(
+      "Each thing that the issue asks, all of them, with what shows that it is there. Leave the proof out of one that nothing shows: the issue is then partly done, and left says the work",
+      describeObject({ point: POINT, proof: PROOF }, ["proof"]),
+    ),
+    left: describeWorkAsked("The work that is left. Leave it out when every point has its proof"),
+  },
+  ["left"],
+);
 
 const PARTLY_DONE = describeKind("partly_done", {
   commit: COMMIT,
@@ -93,6 +153,7 @@ const PARTLY_DONE = describeKind("partly_done", {
     describeObject({ point: POINT, proof: PROOF }),
   ),
   missing: describeList("What is missing, one entry for each thing", describeText("One sentence")),
+  left: describeWorkAsked("The work that is left, for all that is missing together"),
 });
 
 const SAME_AS = describeKind(
@@ -123,6 +184,7 @@ const TOO_LARGE = describeKind("too_large", {
       trueWhenDone: describeText("What is true when the part is done"),
     }),
   ),
+  left: describeWorkAsked("The work of all the parts together"),
 });
 
 const NEEDS_DECISION = describeKind("needs_decision", {
@@ -134,18 +196,6 @@ const NEEDS_DECISION = describeKind("needs_decision", {
   wouldChoose: describeText("What you would choose, and why"),
 });
 
-const TROUBLE: JsonSchema = {
-  description:
-    "How often the trouble that the issue is about showed in the log or in the history of the trunk",
-  anyOf: [
-    describeKind("seen", {
-      times: { type: "integer", description: "How many times it showed" },
-      where: describeText("Where you saw it, and over how long"),
-    }),
-    describeKind("no_case", { costOfOneCase: describeText("What one case would cost") }),
-  ],
-};
-
 const REQUEST = describeText(
   `The issue written again as a request that boros can carry out, ending with the reference to the issue, as Refs #12. ${HOW_LONG_A_REQUEST_IS}, the reference counted`,
 );
@@ -153,27 +203,15 @@ const REQUEST = describeText(
 const WORTH_DOING = describeKind(
   "worth_doing",
   {
-    work: { type: "string", enum: KINDS_OF_ISSUE_WORK },
+    ...WORK_FIELDS,
     worth: describeText("What it is worth, in one or two sentences"),
-    trouble: TROUBLE,
     harm: describeText("The harm of carrying it out as it is written. Leave it out when there is none"),
     comesAfter: describeList("The numbers of the open issues that have to be done first", {
       type: "integer",
     }),
-    files: describeList(
-      "The files that the work would touch",
-      describeObject({
-        path: FILE,
-        isNew: {
-          type: "boolean",
-          description: "Whether the work would make the file, which is not there yet",
-        },
-      }),
-    ),
-    size: { type: "string", enum: SIZES_OF_ISSUE_WORK },
     request: REQUEST,
   },
-  ["harm"],
+  ["flaw", "harm"],
 );
 
 export const ISSUES_JSON_SCHEMA: JsonSchema = describeObject({

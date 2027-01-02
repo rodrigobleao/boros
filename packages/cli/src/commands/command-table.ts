@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type {
   Application,
   Clock,
+  orderOpenIssues,
   ProjectConfig,
   quotasOf,
   reportOn,
@@ -17,7 +18,6 @@ import { historyLines } from "../history/history.ts";
 import type { makeDataFolder } from "../installation/folders.ts";
 import type { loadSettings } from "../installation/settings.ts";
 import type { stopAll, waitForSignalToStop } from "../installation/stop.ts";
-import { listLinesOfIssueFound, listLinesOfIssuesFound } from "../reports/issues-found.ts";
 import { quotaLines } from "../reports/quota.ts";
 import { summaryLines } from "../reports/summary.ts";
 import { addressOf, type addToken, type loadAccess, type serve, USUAL_PACES } from "../service/serve.ts";
@@ -38,7 +38,6 @@ import type { chooseTrunkFollowedWhileServing } from "./followed-project.ts";
 import {
   answerUnreadableValue,
   commitGiven,
-  issueNumberGiven,
   printUsageAndRefuse,
   refuseWithSentence,
   streamGiven,
@@ -50,7 +49,8 @@ import {
 } from "./held-command.ts";
 import type { initiate } from "./init.ts";
 import type { Opening } from "./installed.ts";
-import { type sayKeptCommit, sayResult } from "./orders.ts";
+import { showWhatIssuesCameTo } from "./issues.ts";
+import { sayEachLine, type sayKeptCommit, sayResult } from "./orders.ts";
 import { overReportDays } from "./report-days.ts";
 import type { listLinesOfProjectStatus } from "./status.ts";
 
@@ -65,6 +65,7 @@ export type Invocation = {
   readonly commit: string | undefined;
   readonly days: string | undefined;
   readonly json: boolean;
+  readonly order: boolean;
   readonly rehearse: boolean | undefined;
   readonly accessFile: string;
   readonly listen: string;
@@ -84,6 +85,7 @@ export type PartsOfCommandLine = {
   readonly loadAccess: typeof loadAccess;
   readonly loadSettings: typeof loadSettings;
   readonly makeDataFolder: typeof makeDataFolder;
+  readonly orderOpenIssues: typeof orderOpenIssues;
   readonly overview: typeof overview;
   readonly putRuntimeBack: typeof putRuntimeBack;
   readonly quotasOf: typeof quotasOf;
@@ -123,11 +125,6 @@ export type HandedToCommandOfProject = HandedToCommand & {
 
 export function parseJsonOfFile(path: string): unknown {
   return JSON.parse(readFileSync(path).toString());
-}
-
-function sayEachLine(say: SayLine, lines: readonly string[]): number {
-  for (const line of lines) say(line);
-  return EXIT_OK;
 }
 
 export function makeTokenForApi({ asked, parts, say }: HandedToCommand): number {
@@ -184,22 +181,6 @@ async function serveUntilToldToStop(handed: HandedToCommandOfProject): Promise<n
   await toldToStop;
   await serving.close();
   return EXIT_OK;
-}
-
-async function showWhatIssuesCameTo(handed: HandedToCommandOfProject): Promise<number> {
-  const { asked, project, opening, parts, say, complain } = handed;
-  const given = issueNumberGiven(asked.argument);
-  if (given.kind === "refused") return answerUnreadableValue(given);
-  const found = await parts.tellWhatIssuesCameTo(opening.open(), project);
-  if (given.kind === "missing") {
-    return sayEachLine(say, asked.json ? [JSON.stringify(found)] : listLinesOfIssuesFound(found));
-  }
-  const issue = found.issues.find(({ number }) => number === given.value);
-  if (issue) return sayEachLine(say, asked.json ? [JSON.stringify(issue)] : listLinesOfIssueFound(issue));
-  complain(
-    `no answer to show for the issue #${given.value} of the project ${project.id}: boros issues lists the ones that have one`,
-  );
-  return EXIT_FAILED;
 }
 
 type CommandOfProject = CommandThatAnswersForTrial<HandedToCommandOfProject>;

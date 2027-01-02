@@ -120,7 +120,7 @@ describe("the name of the record of closed issues", () => {
       const under = await decisionsAwaited(1, derivedIdsOfLength(chars));
       const { openIssues, project, clock, read } = under;
       await closeAndRead(under, 1);
-      expect(openIssues.open(project)).toBe(1);
+      openIssues.reopen(project, 1);
       clock.advance(MS_PER_MINUTE);
       await read();
       expect(await closeAndRead(under, 1)).toEqual(NO_PROBLEM);
