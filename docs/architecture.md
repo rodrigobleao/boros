@@ -2643,6 +2643,12 @@ When the effect names a session, the application names it in the request of the 
 The opening stays the whole brief, since a session that can no longer be found starts over in a new one; what the session may touch is what it was, and an effect with no session makes the request of a first one.
 No work loop gives this command yet, and the reports of these five do not yet name the session they left, so no effect names one yet.
 
+Whether a stream stood still since it last did something is the rule of `hasStreamStoodStill`, in `packages/kernel/src/scheduling/stood-still.ts`, over its log and the instant it is now, so a boros that just started finds it too; nothing calls it yet.
+One that was parked since its last work stood still, however short the park was, and any other did when more than a minute passed between that work and now.
+An event that only says that the stream waits, is let go on or is about to start is not its work, so a wait shows also once the event that ends it is recorded; neither are the end of a session for its place, the word that a round of checks left for the forge, is stuck there or went on, a start that was lost, and a word about urgency.
+A `StepRetryGranted` is work, since it alone tells that the trunk clashed with the change.
+A log with no work in it did not stand still unless it was parked, and neither did one whose last work is later than now, as after a clock set back.
+
 A stream that a part of boros stopped may be taken up once under another version of boros, by a `ResumeStream` that says `newVersionRuns`.
 The rules of the stream accept that command only when the stream is parked now for its attempts or for reviews that do not converge, its park says that the cause lies in a part of boros and under which commit of boros it stopped, and the commit that runs now is known and is another one.
 In every other case they refuse it and nothing changes: a stream that was cancelled, also after such a stop, one that waits for an authorization or that its analyst ended, one whose cause lies in the work, and one whose park says no cause or no commit, as in an old log.
