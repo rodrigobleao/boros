@@ -167,6 +167,7 @@ export {
   MachineReadingSchema,
   type WhatHoldsPlacesDown,
 } from "./scheduling/open-places.ts";
+export * from "./scheduling/outside-tries-in-turn.ts";
 export * from "./scheduling/reach-of-names.ts";
 export {
   eventsSinceProgress,

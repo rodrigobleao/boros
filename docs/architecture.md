@@ -2589,6 +2589,21 @@ The tries are counted over all causes outside, and a step sealed, a new plan or 
 Taken up by its owner after a try that was refused, the stream asks for that round again, and what a gate refuses then counts against the work.
 A try is no revisit: it uses up none of the two, and does not start their count over (`packages/kernel/src/retry/outside-try.ts` and `packages/kernel/src/state/refused-round.ts`).
 
+Which of the streams of a project is tried, when and why is the rule of `giveTurnsToOutsideTries`, in `packages/kernel/src/scheduling/outside-tries-in-turn.ts`, so that a fault of the machine is not paid once for each stream that it stopped.
+Nothing calls it yet.
+It is given the streams that are parked with an `outsideCause` or have a try standing, what is known of each, the passes that were seen and the policy, and it reads no clock: for each parked stream it answers the instant at which it is due and why, the stream that it waits for, or that its tries are over, with how many there were and since when it was first stopped.
+
+- Two streams have the same cause when the same gate refused both in the same place, this machine or the remote; with no gate, when the words of their runs are the same but for ids, numbers and addresses.
+- Of the streams of one cause the one that stopped for it first is tried first, by name when two stopped at the same instant, and it stays the first while its try is under way.
+  It is due after a wait since its last park: `outsideTries.firstWaitMinutes`, twice as long at each try, and never more than `outsideTries.maxWaitMinutes`.
+- The others wait for it, with no wait of their own and no try spent, also once its tries are over: their answer names it and its count.
+  When it is no longer stopped or tried for that cause, the next one is the first.
+- A pass of the refused gate seen after it last refused a stream makes that stream due at once, first or not, while it has tries left.
+- A gate of this machine is seen to pass by a round that names it and ran here, by `ChecksAwaited` of a step or a rebase, or by a rehearsal of the trunk that passed.
+  A `GatesPassed` that a round at the remote ended names those gates too and is no such pass: they ran before it, or not at all for a whole change.
+- A check at the remote is seen to pass by a round that passed there or by the trunk read there as passed, and a cause with no gate by a run that succeeded in a stream that was being tried for the same cause.
+- With `outsideTries.times` at zero nothing is ever due.
+
 A stream may be said to be urgent, and that may be taken back, by the command `SayUrgency`; each change is an event of its log, `UrgencySaid` or `UrgencyTakenBack`, and a request that says `urgent` has the first right after the event that opens its stream.
 The state keeps the last word through whatever comes after, as it keeps where the record of its change is seen, and a log with neither event is of a stream that is not urgent.
 A stream with work ahead, a parked one and a divided one take the command, and one that is merged, absent or inconsistent refuses it; saying what already holds records nothing.
