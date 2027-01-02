@@ -95,7 +95,11 @@ flowchart TD
   urgent stream first and then the one asked first. A round already sent is never cancelled to make room,
   and when the forge cannot say what waits, the round is sent. That wait counts neither in the time limit of
   the checks nor as an attempt, and holds no place. A stream that is parked, cancelled or changed meanwhile
-  leaves the line. The log says when each round was sent.
+  leaves the line. The log says when each round was sent. A job that waits behind others that run is only
+  waited for, however long. One that waits while no job that boros asked for runs, at three looks in a row
+  a minute apart, is stuck: the log and `boros status` say so, it no longer holds the other rounds, and boros
+  asks the forge to run it again, within `reruns` under `checks` in the project file, which spends no attempt
+  of its stream. When the forge will not, that stream alone stops, as for any check that could not run.
 - When the trunk moved first, the stream is put on top of it and goes through its gates again. Where both
   changed the same lines, an agent settles them.
 - A step that keeps failing climbs [a ladder](docs/adr/0024-a-failing-step-climbs-a-fixed-ladder.md) in

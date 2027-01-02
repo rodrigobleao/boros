@@ -11,6 +11,7 @@ import type { IsWaitGivenUp } from "../agent/closing.ts";
 import type { CheckOnTrunk } from "../merge/check-on-trunk.ts";
 import type { Application, Awaitable, Origin } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import type { LooksAtJobsAsked } from "../sending/look-at-jobs-asked.ts";
 import type { NotSent } from "../sending/wait-for-turn.ts";
 
 export type GateRefusal = Extract<GateOutcome, { kind: "failed" }>;
@@ -31,6 +32,8 @@ export type JobsOfCommit =
 export type HearAnsweredLook = () => Awaitable<void>;
 
 export type FindStuckJobs = (jobs: JobsOfCommit) => Awaitable<readonly string[]>;
+
+export type LooksForStuckJobs = Pick<LooksAtJobsAsked, "tellStuckJobsNow">;
 
 export interface RemoteChecks {
   judge(
@@ -76,12 +79,13 @@ export async function remotelyChecked<Unsent extends NotSent = NotSent>(
   stream: StreamId,
   judged: CommitId,
   recordSending?: () => Promise<Unsent | undefined>,
+  findStuckJobs?: FindStuckJobs,
 ): Promise<GateOutcome | Unsent> {
   if (await app.workspaces.hasFilesPassedByRemoteChecks(project, stream, judged)) return { kind: "passed" };
   const notSent = await recordSending?.();
   if (notSent) return notSent;
   await app.workspaces.offer(project, stream, judged);
-  const outcome = await app.checks.judge(project, judged);
+  const outcome = await app.checks.judge(project, judged, undefined, undefined, findStuckJobs);
   if (outcome.kind === "could_not_run") return outcome;
   const trunkUnder = await app.workspaces.trunkCommitUnder(project, stream, judged);
   if (outcome.kind === "passed") {

@@ -26,6 +26,7 @@ import { reportOf, type WorkReport } from "../reports/report.ts";
 import { summaryOf, type WorkSummary } from "../reports/summary.ts";
 import { openStreamOfRequest, type RequestResult } from "../requests/open-request.ts";
 import { type AskedOutside, commandOf, type Resting } from "../requests/request.ts";
+import { shareLooksAmongAllRounds } from "../sending/look-at-jobs-asked.ts";
 import { startOfLastDays } from "../shared/last-days.ts";
 import { type EndOfPass, nameEndOfPass } from "./end-of-pass.ts";
 import { letWorkUnderWayEndAfter, TROUBLE_SUBJECT_OF_THE_WORK } from "./end-of-work.ts";
@@ -272,7 +273,8 @@ function earliest(...instants: (Instant | undefined)[]): number | undefined {
   return given.length === 0 ? undefined : Math.min(...given);
 }
 
-export async function workUntilTold(app: Application, shift: Shift): Promise<void> {
+export async function workUntilTold(given: Application, shift: Shift): Promise<void> {
+  const app = shareLooksAmongAllRounds(given);
   await endStraysAndWhatWorkLeft(app);
   await endWorkUnderPauses(app);
   await takeUpStreamsAfterNewVersion(app);

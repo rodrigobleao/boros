@@ -33,7 +33,7 @@ export type LineOfRounds = {
   readonly sent: readonly SentRound[];
 };
 
-function isEffectOfProject({ origin }: PendingEffect, { organization, project }: Origin): boolean {
+export function isEffectOfProject({ origin }: PendingEffect, { organization, project }: Origin): boolean {
   return origin.organization === organization && origin.project === project;
 }
 

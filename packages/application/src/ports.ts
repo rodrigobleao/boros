@@ -23,7 +23,7 @@ import type { KeeperOfWorkOutside, ReaderOfLostStarts } from "./agent/work.ts";
 import type { Candidate } from "./gates/candidate.ts";
 import type { GateOfRound, GateRunner } from "./gates/gate-runner.ts";
 import type { AskStepsThatWroteLines } from "./gates/refused-lines.ts";
-import type { ForgeSilence, RemoteChecks, RoundsAtRemote } from "./gates/remote-checks.ts";
+import type { ForgeSilence, LooksForStuckJobs, RemoteChecks, RoundsAtRemote } from "./gates/remote-checks.ts";
 import type { Examinable, IsolationAsInstalled } from "./installation/checkup.ts";
 import type { CodeOfBoros } from "./installation/code-of-boros.ts";
 import type { InstallationKeeper } from "./installation/installation-keeper.ts";
@@ -429,4 +429,5 @@ export type Application = IsolationAsInstalled & {
   readonly knownPlaces: KnownPlacesOfRun;
   /** The parts of the installation that can look at themselves, in the order their findings are told. */
   readonly parts: readonly Examinable[];
+  readonly looksAtJobs?: LooksForStuckJobs;
 } & WaitsGivenUp;

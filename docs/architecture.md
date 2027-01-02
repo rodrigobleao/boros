@@ -1054,7 +1054,23 @@ The round of a stream that enters the trunk, whose purpose is `integration`, is 
 Of the line that rule sends the first alone, and none while a job of a round already sent waits for a machine at the forge, or while a round just sent has no job listed.
 A round whose jobs are still not listed three minutes after it was sent, or that the clock says was sent later than now, holds back no other, so a push that the forge ignored does not stop the line; and when the forge cannot say what waits, the first is sent.
 A round at the forge is never cancelled to make room: the rule has no such answer.
-Which waiting jobs are stuck, and not in a line behind others, is the rule of `tellStuckJobsAfterLook`, in `packages/kernel/src/scheduling/stuck-jobs.ts`, told by looks at the forge and by no clock: a job is stuck when it waited and no job that boros asked ran at three looks in a row, and a look in which one ran, or that the forge could not answer, starts the row of every job again; nothing uses that rule yet.
+Which waiting jobs are stuck, and not in a line behind others, is the rule of `tellStuckJobsAfterLook`, in `packages/kernel/src/scheduling/stuck-jobs.ts`, told by looks at the forge and by no clock: a job is stuck when it waited and no job that boros asked ran at three looks in a row, and a look in which one ran, or that the forge could not answer, starts the row of every job again.
+`LooksAtJobsAsked`, in `packages/application/src/sending/look-at-jobs-asked.ts`, takes those looks and hands each to that rule.
+With `sendChecksInOrder` on, `workUntilTold` makes one of them for the life of the process, and every round of a stream that is judged at the forge asks it, as told under "Checks that run where the remote is"; with the key off or left out there is none, and no look is taken.
+
+- A look reads what the jobs do of every commit that boros asked the forge to judge, in every project of this boros that names checks, since projects may share machines.
+- The awaited commits come first: those of the rounds that the log says were sent and whose streams still wait for them, told stuck or not, and those that this process is judging now, one of a trunk included.
+  They are found from the pending effects, the logs of their streams and the record of refused trunks, and a round whose stream waits for a refused trunk is not among them.
+- When none of those runs a job, the log of each project says which other commits were sent, as of a cancelled stream or one that a newer commit replaced, since their jobs may still hold a machine.
+  Each is asked about for as long as `startTimeoutMinutes` and `timeoutMinutes` of its project last together, counted from when it was sent, and not again once the forge showed all its jobs ended.
+- The log of a project is read from its start once at most in the life of a process, and then from where it was left.
+- The look ends at the first job found running, and only the jobs of awaited commits are counted as waiting and may be told stuck.
+- The look ends too at the first question that fails: the forge could not answer it, nothing is told stuck, and a trouble says so until a look is answered.
+  A wait given up, as boros closes or a project is paused, is no such failure: it goes through to whoever began the look, and whoever had joined it takes a new one.
+- All who ask share one look, and the next is taken one minute after the last ended at the soonest, `JOBS_LOOK_INTERVAL_MS`. Asked before that, it gives the last answer and counts nothing.
+- What was seen is kept in memory alone, so a boros that starts again counts anew, which can only tell a job stuck later.
+  A round sent with no `ChecksSent` in the log, as in an older log or with `sendChecksInOrder` off, is known only while this process judges it.
+
 `readLineOfRounds`, in `packages/application/src/sending/line-of-rounds.ts`, reads that line of one project from the store, in one transaction: the `AwaitChecks` that wait, the logs of their streams and the record of refused trunks give the rounds that wait to be sent, in the order of the rule, and the ones that were sent and are awaited, so a boros that died and started again reads the same line.
 A round that waits for a refused trunk is left out until it goes on, so it holds no other back, and one that was sent stays among the awaited for as long as its effect waits, whatever became of its stream, unless the log says that it is told stuck.
 One that waits for its next try after a failure, or after a read that the forge did not answer, is left out too, until fifteen seconds before that try, which is as long as a round that waits its turn is put off: the store keeps one instant for both, so the reader tells them apart by how far it is.
@@ -1881,7 +1897,8 @@ The boros after one that died counts anew what is counted from a look, and not w
 
 Whoever asks `judge` may hand in a question of its own, `findStuckJobs`, and then a job that waits is not always waited for until its time to be started is over.
 At each reading of the checks the adapter tells that question what the jobs of the commit do, in the words of `readJobsOfCommit`, and it answers the ids of the waiting jobs that are stuck, which may be none: the adapter never decides by itself that a job is stuck.
-Nothing hands in that question yet.
+With `gates.sendChecksInOrder` of the policy on, `findStuckJobsOfRound`, in `packages/application/src/sending/record-stuck-checks.ts`, is that question for every round of a stream, of a step, a whole change or a stream entering the trunk, the one asked for a whole batch included; with the key off or left out nothing hands one in.
+It answers what the last shared look told, up to a minute old, and none when the reading in hand shows a job of the round running.
 A job called stuck is run again by the same call, and within the same `reruns`, as a check that ended without judging the work, told under "A check that did not judge the work" below, and the wait goes on with its new run.
 Jobs are run again one at a time: the first by name first, and the next one only once the new run of the one before ended, while a new run that is stuck itself is run again before any other.
 No job is run again while the forge has not listed the new run that was asked for last, once a check is past its time, or once the wait was given up.
@@ -1934,7 +1951,12 @@ A round whose files the remote already passed is not sent, as below, so it is no
 
 The log can say too that such a round was told stuck, in the event `ChecksToldStuck`: the `purpose`, `commit` and `round` of `ChecksSent`, the names of the stuck jobs as the forge gives them, and how many jobs that boros asked waited for a machine and how many ran in the look that told it.
 The event `StuckChecksWentOn` says that the round is no longer stuck, because a job of it was started or none of its jobs waits any more.
-The commands `RecordChecksToldStuck` and `RecordStuckChecksWentOn` give them, and nothing gives those commands yet.
+The commands `RecordChecksToldStuck` and `RecordStuckChecksWentOn` give them, and `findStuckJobsOfRound` gives those commands, at a reading of the checks of the round.
+It records the telling before it answers, so the log has it before the forge is asked to run the job again, and when the stream no longer waits for the round it records nothing and answers none, so nothing is run again.
+A telling lasts until the round goes on, and while it lasts nothing more is recorded for the same jobs, by their names, whatever boros asks and however often they were run again; a job of another name that gets stuck is told too.
+The round goes on when a reading shows a job of it running, or a job told stuck that no longer waits, since a short one may start and end between two readings.
+When boros closes or the project is paused the question is given up, with nothing recorded and nothing run again, and the round is asked about again once the project goes on or the next boros starts.
+The next round of the line is then sent, and a stuck job with no run left fails the question as any check that could not run: with the tries of an effect, no attempt of the work, and the other streams going on.
 A stream takes and refuses them as it does `RecordChecksSent`, and neither event changes anything of it.
 `findJobsToldStuckInRound`, in the kernel, is the one answer to whether a round is told stuck now: all the jobs named since it last went on, with the counts of the newest telling, or nothing when it was never told or went on since.
 `boros history` says each event in one line.
@@ -3692,7 +3714,7 @@ These ports each have one contract suite, which the adapter and the fake of the 
   Its part `describeChecksWhoseReadingsFail` holds that a forge that gives no answer fails each of the three questions with `ForgeGaveNoAnswer`, starts nothing over, and is answered once it is back, and that one that lists the checks and does not hand over what a check printed does the same to a judgement that needs it.
   At GitHub a job waits for a machine when its check run is `queued`, also when it is a new run of a job that had ended, and one that waits for something else, such as an approval, or that a newer run of it replaced, does not.
   A job runs there when its check run is `in_progress`, and one that ended, or that waits for something else, is counted in neither.
-  The line of rounds asks it, as told under `sendChecksInOrder`, and looks only at whether a job waits: nothing uses the ids, the names and the count yet.
+  The line of rounds asks it, as told under `sendChecksInOrder`, and looks only at whether a job waits; the looks that tell which jobs are stuck use the ids and the count, and the names go to the log.
   Its part `describeStuckJobs` holds what `judge` does with the jobs that whoever asks calls stuck: one whose new run ends well passes, one never called stuck is not run again, and one with no run left fails by its name.
 
 - what is under way: `describeUnderWay`

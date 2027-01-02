@@ -26,6 +26,7 @@ import { type ReaderOfLineOfProject, readLineOfProject } from "../merge/take-bac
 import type { Application, PendingEffect, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { recordChecksSentOnce } from "../sending/record-checks-sent.ts";
+import { findStuckJobsOfRound } from "../sending/record-stuck-checks.ts";
 import type { WaitForTurn } from "../sending/wait-for-turn.ts";
 
 export type KeeperOfLineOfProject = ReaderOfLineOfProject & Pick<WorkTransaction, "keepKnownOfEntryBatch">;
@@ -103,7 +104,8 @@ async function askRemoteAboutLast(
       !app.policy.gates.sendChecksInOrder || (await recordChecksSentOnce(app, pending, sending));
     if (!isAwaited) throw new WorkDropped();
   };
-  const there = await remotelyChecked<never>(app, project, stream, sent, recordSending);
+  const findStuckJobs = findStuckJobsOfRound(app, pending, sending);
+  const there = await remotelyChecked<never>(app, project, stream, sent, recordSending, findStuckJobs);
   return namingWhatPassed(there, project, { commit: head, remote: true });
 }
 

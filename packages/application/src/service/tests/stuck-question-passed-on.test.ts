@@ -5,6 +5,7 @@ import { giveUpLongWaitsOnPause, watchForPause } from "../../agent/waits-under-p
 import type { JobsOfCommit } from "../../gates/remote-checks.ts";
 import { endSilenceOnceForgeAnswers } from "../../notifications/silent-forge.ts";
 import type { Application, PendingEffect } from "../../ports.ts";
+import { LooksAtJobsAsked } from "../../sending/look-at-jobs-asked.ts";
 import { PROJECT_CHECKED_ONCE_WHOLE } from "../../testing/checked-projects.ts";
 import { FakeChecks } from "../../testing/checks.ts";
 import { FakeWorld, TEST_PROJECT, testApplication } from "../../testing/fakes.ts";
@@ -28,6 +29,10 @@ describe.each<{ wrapper: string; wrap: (app: Application) => Application }>([
   {
     wrapper: "the watch on the questions to the remote",
     wrap: (app) => new EffectsUnderWay().watchQuestionsToRemote(app, pending),
+  },
+  {
+    wrapper: "the watch on the commits that are judged",
+    wrap: (app) => ({ ...app, checks: new LooksAtJobsAsked(app).watchCommitsJudged(app.checks) }),
   },
   { wrapper: "the end of a silence", wrap: (app) => endSilenceOnceForgeAnswers(app, pending) },
 ])("the question of which jobs are stuck, asked through $wrapper", ({ wrap }) => {

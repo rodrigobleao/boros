@@ -4,7 +4,9 @@ import { PROJECT_CHECKED_ONCE_WHOLE } from "../../testing/checked-projects.ts";
 import { PROJECT_WITH_ENTRY_GATE } from "../../testing/entry-gates.ts";
 import { entriesInOrder, first, kindsInLogOf, second, third } from "../../testing/entry-line.ts";
 import { directoryOf, TEST_PROJECT, type TestApplication } from "../../testing/fakes.ts";
+import { readWhatWasToldStuck } from "../../testing/forge-with-machines.ts";
 import { letBatchBeJudged, PROJECT_WITH_UNHELD_GATE_ALONE } from "../../testing/judged-batch.ts";
+import { jobsWait } from "../../testing/looks-at-jobs.ts";
 import { keepTrunkFromBeingRead, readStanding, THREE } from "../../testing/put-in-batch.ts";
 import { historyOf, statusOf, tell } from "../../testing/requests.ts";
 import { SENDS_IN_ORDER, sendingsRecordedIn } from "../../testing/rounds-recorded.ts";
@@ -96,6 +98,27 @@ describe("the last of the streams that enter together", () => {
     });
     expect(sendingsRecordedIn(await historyOf(app, first))).toEqual(sentBefore);
     expect(await readStanding(app)).toMatchObject({ stage: "entering", standing: PAIR });
+  });
+
+  it("has the jobs of its round told stuck in its own log, when the policy orders the rounds", async () => {
+    const shop = await letBatchBeJudged(PAIR);
+    const { app, checks } = shop;
+    const { judge } = checks;
+    const calledStuck: unknown[] = [];
+    checks.judge = async (...asked) => {
+      calledStuck.push(await asked[4]?.(jobsWait("unit")));
+      return judge.apply(checks, asked);
+    };
+    const tellStuckJobsNow = async () =>
+      ({ kind: "seen", stuck: ["unit"], jobsWaiting: 2, jobsRunning: 0 }) as const;
+    await shop.goOn({ ...app, policy: SENDS_IN_ORDER, looksAtJobs: { tellStuckJobsNow } });
+    expect(calledStuck).toEqual([["unit"]]);
+    const sent = sendingsRecordedIn(await historyOf(app, second)).at(-1);
+    expect(await readWhatWasToldStuck(app, second)).toStrictEqual([
+      { ...sent, type: "ChecksToldStuck", stuckJobs: ["name of unit"], jobsWaiting: 2, jobsRunning: 0 },
+      { type: "StuckChecksWentOn", purpose: "integration", round: sent?.round },
+    ]);
+    expect(await readWhatWasToldStuck(app, first)).toEqual([]);
   });
 
   it("is not offered when it was cancelled right before its round was to be sent", async () => {
