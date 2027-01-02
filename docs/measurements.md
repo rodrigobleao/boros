@@ -1010,3 +1010,40 @@ To tally the artifacts by hand, from a checkout of this repository with its pack
 2. Add them up with `node tools/mutation/src/shards/tally.ts <folder>`.
 
 No numbers are written here yet, because the workflow had not run when this section was written.
+
+## The wrong changes that escape the tests
+
+The mutation gate at the forge refuses a change when one of its wrong changes goes unnoticed by the tests, and a refusal costs a second whole round.
+This section counts how often that happened in the seven days to 2027-01-02, and which wrong changes went unnoticed.
+The counts come from the events `GatesFailed` of purpose `change` in the log of one installation, which works on this repository.
+
+- The gate refused the first round of 96 of 183 streams.
+
+- It refused 5 of the 109 rounds that followed a mend of such a refusal.
+
+- A refusal left 3 of 136 wrong changes unnoticed, at the median.
+
+- The second whole round took 56 minutes.
+
+- The whole gate took 51 minutes inside a run, for 205 wrong changes.
+  This is why a run does not start it before it hands its work over.
+
+The refusals named 344 lines, by the kind of wrong change that no test noticed:
+
+| The wrong change                                          | Lines |
+| --------------------------------------------------------- | ----- |
+| A field left out of an object                             | 82    |
+| An argument not handed to a call                          | 54    |
+| A condition taken as true or as false                     | 47    |
+| A text emptied or cut                                     | 44    |
+| An item left out of a list                                | 38    |
+| An optional value taken as always there                   | 21    |
+| `&&` for `\|\|`, or `every` for `some`                    | 21    |
+| A statement, a `case`, a default or a constraint left out | 21    |
+
+These add up to 328, and the other 16 lines are of none of these kinds.
+
+So a refusal is about a few lines of a few kinds, and nearly every mend passes.
+Because of these numbers, the part "In short" of `.claude/skills/tests/SKILL.md` now names these kinds, says what a test has to assert for each, and tells a run to read its own diff for them before it hands the work over.
+Whether that lowers the share of first rounds refused is not known yet.
+It is counted again after 50 streams, and the rate to compare with is 96 of 183.
