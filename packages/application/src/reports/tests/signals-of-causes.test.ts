@@ -17,7 +17,7 @@ const exported = StreamIdSchema.parse("export");
 const DISK = "The disk is full.";
 const resumed = { type: "StreamResumed" };
 
-const causesIn = (...histories: ReturnType<typeof historyToldBy>[]) =>
+const causesIn = (...histories: Readonly<ReturnType<typeof historyToldBy>>[]) =>
   signalsOfKind("parked_streams", histories);
 
 const parkOf = (id: string, detail: string, instant = SINCE, reason = "effect_failed") =>

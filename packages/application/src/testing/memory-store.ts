@@ -13,7 +13,7 @@ import {
   type RefusalOfUpdateRead,
 } from "../installation/installation.ts";
 import { CursorSchema, type PlacedEvent } from "../log/cursor.ts";
-import { UnreadableLog, whyNoEvent } from "../log/log.ts";
+import { freezeWithAllItHolds, UnreadableLog, whyNoEvent } from "../log/log.ts";
 import { Turns } from "../log/turns.ts";
 import type { CheckOnTrunk } from "../merge/check-on-trunk.ts";
 import type {
@@ -140,11 +140,11 @@ function isOf(look: Look, { organization, project }: Origin): boolean {
 }
 
 /** The events of a stream, or the failure of a store that reads an event it cannot read, with the ones before it. */
-function eventsIn(events: readonly StoredEvent[], stream: StreamId): StoredEvent[] {
+function eventsIn(events: readonly StoredEvent[], stream: StreamId): readonly StoredEvent[] {
   const own = events.filter((event) => event.meta.stream === stream);
   const first = own.findIndex((event) => whyUnreadable(event) !== undefined);
   const why = own[first] && whyUnreadable(own[first]);
-  if (why === undefined) return own;
+  if (why === undefined) return Object.freeze(own);
   throw new UnreadableLog(stream, own.slice(0, first), why);
 }
 
@@ -173,7 +173,7 @@ function transactionOver(draft: Tables): WorkTransaction {
         const { stream, sequence } = event.meta;
         const taken = draft.events.some((e) => e.meta.stream === stream && e.meta.sequence === sequence);
         if (taken) throw new Error(`The stream ${stream} already has an event at ${sequence}.`);
-        draft.events.push(event);
+        draft.events.push(freezeWithAllItHolds(event));
         draft.open.set(stream, true);
       }
     },
@@ -286,7 +286,7 @@ export class MemoryStore implements WorkStore {
     return this.tables.events;
   }
 
-  eventsOf(stream: StreamId): StoredEvent[] {
+  eventsOf(stream: StreamId): readonly StoredEvent[] {
     return eventsIn(this.tables.events, stream);
   }
 }

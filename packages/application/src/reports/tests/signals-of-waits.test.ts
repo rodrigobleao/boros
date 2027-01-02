@@ -13,7 +13,7 @@ const NO_PASS = "No try of the step passed.";
 const resumed = { type: "StreamResumed" };
 const letIn = { type: "StreamAuthorized", head: "a".repeat(40) };
 
-const waitsIn = (...histories: ReturnType<typeof historyToldBy>[]) =>
+const waitsIn = (...histories: Readonly<ReturnType<typeof historyToldBy>>[]) =>
   signalsOfKind("waited_for_person", histories);
 
 const waited = (named: string[], waitedMs: number, firstWords = NO_PASS, reason = "attempts_exhausted") => ({

@@ -59,7 +59,7 @@ export function open(app: TestApplication, id: StreamId, intent = "Sell books"):
   );
 }
 
-export function historyOf(app: TestApplication, id: StreamId): Promise<StoredEvent[]> {
+export function historyOf(app: TestApplication, id: StreamId): Promise<readonly StoredEvent[]> {
   return app.store.transaction((tx) => tx.eventsOf(id));
 }
 

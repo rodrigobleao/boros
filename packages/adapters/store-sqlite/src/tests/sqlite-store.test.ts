@@ -41,6 +41,7 @@ describeWorkStore(
     await store.close();
     return openIn(fileOf.get(store) ?? newFile());
   },
+  (store) => openIn(fileOf.get(store) ?? newFile()),
 );
 
 describe("the store on disk", () => {

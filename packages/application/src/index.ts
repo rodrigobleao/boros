@@ -112,7 +112,7 @@ export { leaveOutEventsBesideWork } from "./log/events-left-out.ts";
 export type { CommandResult } from "./log/handle-command.ts";
 export { changedNothing, openedAs, stateOf } from "./log/history.ts";
 export { type KeepingOfTroubles, keepOpenTroubles } from "./log/keep-open-troubles.ts";
-export { type Log, logOf, refusalOf, UnreadableLog, whyNoEvent } from "./log/log.ts";
+export { freezeWithAllItHolds, type Log, logOf, refusalOf, UnreadableLog, whyNoEvent } from "./log/log.ts";
 export {
   isTroubleStillShown,
   listTroublesToShow,

@@ -43,6 +43,7 @@ create index pending_effects on effects (position) where done = 0;
  * helps nobody.
  */
 export const OPEN_STREAMS = "select stream from streams where open = 1 order by position";
+export const A_STREAM_THAT_IS_OPEN = "select 1 from streams where stream = ? and open = 1";
 export const PENDING_EFFECTS =
   "select id, stream, origin, body, retry_at, forge_silence from effects where done = 0 order by position";
 export const AN_EVENT_THAT_SAYS_URGENCY =

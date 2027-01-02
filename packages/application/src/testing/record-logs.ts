@@ -39,7 +39,7 @@ export const FINDING = {
 };
 
 /** The log of a stream of two steps that reached the trunk with nothing in its way. */
-export async function plainLog(): Promise<StoredEvent[]> {
+export async function plainLog(): Promise<readonly StoredEvent[]> {
   const app = testApplication({});
   await plan(app, stream, twoSteps);
   await runUntilIdle(app);
@@ -74,7 +74,7 @@ export function followedBy(history: readonly StoredEvent[], ...bodies: StreamEve
  * refused once because other work changed the same lines first: it was repaired, read again and
  * taken in under the word of the owner, who was not asked again.
  */
-export async function heldAfterAClash(): Promise<StoredEvent[]> {
+export async function heldAfterAClash(): Promise<readonly StoredEvent[]> {
   const app = testApplication({ policy: REVIEWED_POLICY });
   app.world.onChange = () => ({ paths: [".env.production"], lines: 1 });
   await plan(app, stream, oneStep);

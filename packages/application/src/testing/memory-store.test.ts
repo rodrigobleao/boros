@@ -10,6 +10,7 @@ describeWorkStore(
   "the store in memory",
   () => new MemoryStore(),
   (store) => store,
+  (store) => store,
 );
 
 describe("the store in memory, losing its last commit", () => {

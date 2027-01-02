@@ -133,8 +133,10 @@ export {
 } from "./runtime-contract.ts";
 export { endStopOfQueue, stopQueue } from "./stopped-queues.ts";
 export { describeWorkStore } from "./store-contract.ts";
+export { stored } from "./stored.ts";
 export { RecordedTroubles } from "./troubles.ts";
 export { describeUnderWay, type UnderWayUnderTest } from "./under-way-contract.ts";
+export { TOO_LONG, WHY_TOO_LONG } from "./unreadable.ts";
 export { sayUrgency } from "./urgency.ts";
 export { describeVendorRuntime } from "./vendor-runtime-contract.ts";
 export { describeWorkspaces } from "./workspaces-contract.ts";

@@ -2953,7 +2953,13 @@ A command that divides a plan looks for names that no stream has by asking for t
 The store reads no event to tell.
 It is a projection: nothing is in it that the log does not say, and a stream that it wrongly takes for open is read once more and changes nothing.
 
-It keeps nine more things beside the log, which the log does not say.
+The process keeps in memory the events that it read of each open stream, so a later reading asks the database only for the rows after the last one kept, and parses only those.
+The database stays the only truth: what a transaction read or added is kept only once its commit succeeded, and a process that starts has nothing kept.
+What is kept of a stream is dropped once the database no longer has it as open, whoever said so, at the end of the next transaction that reads a log or lists the open streams, so memory follows the open streams and not the history.
+A stream that is not open is read whole each time.
+Whoever receives a history can change nothing of it, neither the list nor anything inside an event.
+
+The store keeps nine more things beside the log, which the log does not say.
 One is each run of a look at a project, with what it consumed, how it ended and the streams it opened, and what a daily reading found in the run that answered.
 What a reading of issues asked, found or put off is kept there too, and what it asked has a name of its own, though it is no run.
 A quiet reading is kept there too, under a name of its own, though it had no run.
@@ -3007,7 +3013,7 @@ It holds which streams stand together and how many the next batch may have, also
 One that cannot be read is as one that was never kept: the batch is gathered again from the first of the line, so no pass fails for it.
 Nothing begins one yet: a stream that was taken back to its own commits is struck from one that is there.
 
-The store writes an event as it is given and parses it each time it reads it, so nothing may be written that could not be read again.
+The store writes an event as it is given and parses it when it reads it, so nothing may be written that could not be read again.
 The rules of the kernel fit every text in the field of its event, and a property test holds them to it with commands as long as their fields allow.
 Under that, the application parses each event and each effect of a command before the first write of the command: one that its schema refuses fails the command, and nothing of it is recorded.
 When the command is the report of an effect, the effect has failed, and after three failures the stream is parked and says what the log could not hold.
@@ -3017,6 +3023,8 @@ Such a row stops its stream and no other.
 The store answers the reading of that stream with which event it is and why, and the application reads the stream as inconsistent, the state of a log that makes no sense: it takes no command and waits for nothing.
 The work, the listings and a backup go on with every other stream, the feed leaves that event out, and the stream is told as a trouble.
 Nothing in the log is changed: the row is there for a person to look at.
+Nothing is kept in memory of a log that holds such a row, and what was kept of it is dropped when the row is met, so the log is read whole each time and a mended one is seen, whichever of its rows was mended.
+A row that someone changes by hand in a log that reads well is seen, at the latest, once the process starts again.
 
 `boros backup` copies the database and the repositories while boros works.
 `boros rehearse` restores that copy aside and checks it as a whole, down to every merged stream being in the restored trunk, and `boros restore` puts it in place where nothing is yet.

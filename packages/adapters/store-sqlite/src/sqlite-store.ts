@@ -15,7 +15,6 @@ import {
   type RefusalOfUpdateRead,
   type StoredEvent,
   Turns,
-  UnreadableLog,
   type WorkStore,
   type WorkTransaction,
 } from "@boros/application";
@@ -29,7 +28,8 @@ import {
 } from "@boros/kernel";
 import { z } from "zod";
 import { insertInstallationRecord } from "./installation-records.ts";
-import { AN_EVENT_THAT_SAYS_URGENCY, OPEN_STREAMS, PENDING_EFFECTS } from "./open-streams.ts";
+import { type KeptLogs, LogsInTransaction } from "./logs-in-transaction.ts";
+import { AN_EVENT_THAT_SAYS_URGENCY, PENDING_EFFECTS } from "./open-streams.ts";
 import { OpenTroublesInDatabase } from "./open-troubles.ts";
 import { type KeeperOfRecordsBesideTheLog, keepRecordsBesideTheLogIn } from "./records-beside-the-log.ts";
 import {
@@ -51,6 +51,13 @@ class SqliteTransaction
   extends OpenTroublesInDatabase
   implements Omit<WorkTransaction, keyof KeeperOfRecordsBesideTheLog>
 {
+  private readonly logs: LogsInTransaction;
+
+  constructor(db: DatabaseSync, logs: LogsInTransaction) {
+    super(db);
+    this.logs = logs;
+  }
+
   hasCommand(id: CommandId): boolean {
     return this.db.prepare("select 1 from commands where id = ?").get(id) !== undefined;
   }
@@ -72,15 +79,8 @@ class SqliteTransaction
       );
   }
 
-  eventsOf(stream: StreamId): StoredEvent[] {
-    const events: StoredEvent[] = [];
-    const rows = this.db.prepare("select meta, body from events where stream = ? order by sequence");
-    for (const row of rows.all(stream)) {
-      const read = eventIn(row);
-      if (read.kind === "unreadable") throw new UnreadableLog(stream, events, read.why);
-      events.push(read.event);
-    }
-    return events;
+  eventsOf(stream: StreamId): readonly StoredEvent[] {
+    return this.logs.readEventsOf(stream);
   }
 
   wasUrgencyEverSaid(stream: StreamId): boolean {
@@ -107,10 +107,7 @@ class SqliteTransaction
   }
 
   openStreams(): StreamId[] {
-    return this.db
-      .prepare(OPEN_STREAMS)
-      .all()
-      .map((row) => StreamIdSchema.parse(StreamRowSchema.parse(row).stream));
+    return this.logs.listOpenStreams();
   }
 
   enqueue(effects: readonly PendingEffect[]): void {
@@ -243,6 +240,7 @@ export class SqliteStore implements WorkStore {
   private readonly db: DatabaseSync;
   /** One connection holds one transaction at a time, so each one waits for the one before. */
   private readonly turns = new Turns();
+  private keptLogs: KeptLogs = new Map();
 
   constructor(path: string, changesOfTables: readonly string[] = MIGRATIONS) {
     this.db = new DatabaseSync(path);
@@ -267,8 +265,11 @@ export class SqliteStore implements WorkStore {
       this.db.exec("begin immediate");
       try {
         const besideTheLog = keepRecordsBesideTheLogIn(this.db);
-        const value = await work(Object.assign(new SqliteTransaction(this.db), besideTheLog));
+        const logs = new LogsInTransaction(this.db, this.keptLogs);
+        const value = await work(Object.assign(new SqliteTransaction(this.db, logs), besideTheLog));
+        const logsToKeep = logs.logsToKeepOnceCommitted();
         this.db.exec("commit");
+        this.keptLogs = logsToKeep;
         return value;
       } catch (error) {
         this.db.exec("rollback");

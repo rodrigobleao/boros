@@ -117,7 +117,7 @@ export interface WorkTransaction
    * event that this program reads, the reading fails with `UnreadableLog`, which carries the ones
    * before it: `logOf` reads a stream so that this stops no other.
    */
-  eventsOf(stream: StreamId): Awaitable<StoredEvent[]>;
+  eventsOf(stream: StreamId): Awaitable<readonly StoredEvent[]>;
   wasUrgencyEverSaid(stream: StreamId): Awaitable<boolean>;
   /**
    * Adds events at the end of their streams. Refuses a sequence number that is already taken. A

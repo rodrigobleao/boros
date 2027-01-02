@@ -18,6 +18,7 @@ import { describeEntryBatches } from "./store-entry-batches-contract.ts";
 import { describeInstallationRecords } from "./store-installation-contract.ts";
 import { describeInterviews } from "./store-interviews-contract.ts";
 import { describeKeptPlaces } from "./store-kept-places-contract.ts";
+import { describeLogInParts } from "./store-log-in-parts-contract.ts";
 import { describeLooks } from "./store-looks-contract.ts";
 import { describeOpenStreams } from "./store-open-contract.ts";
 import { describeOpenTroubles } from "./store-open-troubles-contract.ts";
@@ -95,6 +96,7 @@ export function describeWorkStore(
   name: string,
   open: () => Awaitable<WorkStore>,
   again: (store: WorkStore) => Awaitable<WorkStore>,
+  openBeside: (store: WorkStore) => Awaitable<WorkStore>,
 ): void {
   for (const part of [
     describeOpenStreams,
@@ -210,6 +212,7 @@ export function describeWorkStore(
   });
 
   describeEffectsInStore(name, open, again);
+  describeLogInParts(name, open, openBeside);
 
   describe(`${name}, as a store of the work`, () => {
     it("gives back the events of a stream in order, exactly as they were given", async () => {

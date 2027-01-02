@@ -64,7 +64,7 @@ async function streamWorkedOn(life: LifeOfStream) {
   return app;
 }
 
-async function takeUpUntilMerged(app: TestApplication): Promise<StoredEvent[]> {
+async function takeUpUntilMerged(app: TestApplication): Promise<readonly StoredEvent[]> {
   await tell(app, stream, { type: "ResumeStream" });
   await runUntilIdle(app);
   expect((await statusOf(app, stream)).status).toBe("merged");

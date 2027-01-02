@@ -14,7 +14,10 @@ import { cutDetailToReportLength, nameStepsThatWroteRefusedLines, withCertainty 
 import { listUnheldGates, requestUnheldGatesInCopy } from "./gate-request.ts";
 import { isSealedByBoros } from "./sealed-commit.ts";
 
-function readHistory({ store }: Pick<Application, "store">, stream: StreamId): Promise<StoredEvent[]> {
+function readHistory(
+  { store }: Pick<Application, "store">,
+  stream: StreamId,
+): Promise<readonly StoredEvent[]> {
   return store.transaction((tx) => tx.eventsOf(stream));
 }
 
