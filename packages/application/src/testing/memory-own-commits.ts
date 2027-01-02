@@ -1,4 +1,4 @@
-import type { CommitId } from "@boros/kernel";
+import type { CommitId, StreamId } from "@boros/kernel";
 import type { PlaceForStream, PutOnTrunkOutcome } from "../merge/way-onto-trunk.ts";
 import type { MemoryRepository } from "./memory-repository.ts";
 import { type MovableBranch, moveBranchToReplayed } from "./memory-trunk-entry.ts";
@@ -15,23 +15,41 @@ export type BranchOfOwnCommits = MovableBranch & { readonly headsOfOwnWork: Head
 
 type OrderToPutOwnCommits = { readonly verified: CommitId; readonly place: PlaceForStream };
 
-function findPlaceOnOtherStream(
+function listPlacesUnderHead(
   repository: MemoryRepository,
   { head, headsOfOwnWork }: BranchOfOwnCommits,
+): PlaceOnOtherStream[] {
+  const isKnown = headsOfOwnWork.has(head);
+  const places = isKnown ? [headsOfOwnWork.get(head)] : [...headsOfOwnWork.values()];
+  return places
+    .filter((place) => place !== undefined)
+    .filter(({ under }) => !repository.isAncestor(under, repository.trunk))
+    .filter(({ under }) => repository.isAncestor(under, head));
+}
+
+function findPlaceOnOtherStream(
+  repository: MemoryRepository,
+  branch: BranchOfOwnCommits,
 ): PlaceOnOtherStream | undefined {
-  const isBesideTrunk = (place: PlaceOnOtherStream | undefined) =>
-    place !== undefined && !repository.isAncestor(place.under, repository.trunk);
-  const known = headsOfOwnWork.get(head);
-  if (isBesideTrunk(known)) return known;
-  if (headsOfOwnWork.has(head)) return undefined;
-  const others = [...headsOfOwnWork.values()].filter(isBesideTrunk);
-  const under = others.find((place) => place && repository.isAncestor(place.under, head));
-  if (under) {
-    throw new Error(
-      `The branch is at ${head}, which boros did not make, on top of the commit ${under.under} of another stream that is not in the trunk.`,
-    );
-  }
-  return undefined;
+  const { head, headsOfOwnWork } = branch;
+  const [place] = listPlacesUnderHead(repository, branch);
+  if (!place || headsOfOwnWork.has(head)) return place;
+  throw new Error(
+    `The branch is at ${head}, which boros did not make, on top of the commit ${place.under} of another stream that is not in the trunk.`,
+  );
+}
+
+export function refuseBranchOnOtherInMemory(
+  repository: MemoryRepository,
+  branch: BranchOfOwnCommits,
+  stream: StreamId,
+): void {
+  const places = listPlacesUnderHead(repository, branch).map(({ under }) => under);
+  const nearest = places.find((place) => places.every((other) => repository.isAncestor(other, place)));
+  if (nearest === undefined) return;
+  throw new Error(
+    `The stream ${stream} stands on the commit ${nearest} of another stream that is not in the trunk, so it was neither let into the trunk nor put on top of it.`,
+  );
 }
 
 function forgetPlacesOnOtherStreams(heads: HeadsOfOwnWork): void {

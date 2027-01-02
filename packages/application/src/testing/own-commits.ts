@@ -1,7 +1,14 @@
 import type { CommitId, StreamId } from "@boros/kernel";
 import { expect } from "vitest";
 import type { PlaceForStream } from "../merge/way-onto-trunk.ts";
-import { first, STARTING_FILES, sealed, second, type WorkspacesUnderTest } from "./workspaces-under-test.ts";
+import {
+  first,
+  STARTING_FILES,
+  sealed,
+  second,
+  third,
+  type WorkspacesUnderTest,
+} from "./workspaces-under-test.ts";
 
 const FILES_READ = ["README.md", "prices.txt", "model.txt", "endpoint.txt", "notes.txt", "loose.txt"];
 const NOT_THERE = Object.fromEntries(FILES_READ.map((file) => [file, undefined]));
@@ -45,4 +52,28 @@ export async function sealTwoStreams(under: WorkspacesUnderTest) {
   await sealed(under, second, { "endpoint.txt": "GET /books\n" }, 1);
   const verified = await sealed(under, second, { "notes.txt": "one\n" }, 2);
   return { other, verified };
+}
+
+const BATCH = [first, second, third];
+
+export async function putThreeStreamsTogether(under: WorkspacesUnderTest) {
+  const ofFirst = await sealed(under, first, { "model.txt": "a book\n" });
+  const ownOfSecond = await sealed(under, second, { "endpoint.txt": "GET /books\n" });
+  const ownOfThird = await sealed(under, third, { "notes.txt": "one\n" });
+  const { workspaces, project } = under;
+  await workspaces.putOwnCommitsOnTopOf(project, second, ownOfSecond, onCommit(ofFirst));
+  const ofSecond = await workspaces.streamHead(project, second);
+  await workspaces.putOwnCommitsOnTopOf(project, third, ownOfThird, onCommit(ofSecond));
+  const ofThird = await workspaces.streamHead(project, third);
+  return { ofFirst, ownOfSecond, ofSecond, ownOfThird, ofThird };
+}
+
+export async function readTrunkAndBatch(under: WorkspacesUnderTest) {
+  const streams = [];
+  const offered = [];
+  for (const stream of BATCH) {
+    streams.push(await readStreamWithFiles(under, stream));
+    offered.push(await under.offered(stream));
+  }
+  return { trunk: await under.trunk(), offered, streams };
 }

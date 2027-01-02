@@ -2,9 +2,18 @@ import type { ProjectConfig } from "@boros/application";
 import type { CommitId } from "@boros/kernel";
 import { branchHead } from "../candidate/checkout.ts";
 import { gitOutput, trunkOf } from "../shared/git.ts";
-import { followRemoteOfProject, type RemoteReading, remoteOf } from "./remote.ts";
+import { followRemote, REMOTE_LIMITS, type Remote, type RemoteReading, remoteOf } from "./remote.ts";
 
 const REGULAR_FILE_ENTRY = /100\d{3} (.+)/;
+
+export function followRemoteOfProject(
+  project: ProjectConfig,
+  remote: Remote,
+  reading: RemoteReading,
+): Promise<void> {
+  const told = { troubles: reading.troubles, project: project.id };
+  return followRemote(project.repository, project.trunk, remote, reading.retries, REMOTE_LIMITS, told);
+}
 
 export async function readTrunkHead(project: ProjectConfig, reading: RemoteReading): Promise<CommitId> {
   const remote = remoteOf(project);

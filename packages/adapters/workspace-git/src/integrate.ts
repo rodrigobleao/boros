@@ -32,16 +32,21 @@ import {
   rebaseOn,
 } from "./trunk/rebase.ts";
 import {
-  followRemoteOfProject,
   markRemoteBranchAt,
-  publish,
+  pushToRemote,
   type Remote,
   type RemoteReading,
-  readRemoteAndSendNothing,
   remoteOf,
   withdraw,
 } from "./trunk/remote.ts";
 import { keptOf } from "./trunk/replant.ts";
+import { followRemoteOfProject } from "./trunk/trunk-reading.ts";
+import {
+  readTrunksAndSendNothing,
+  readTrunkUnderStreamAlone,
+  refuseToTakeOtherStreamAlong,
+  type TrunkUnderStream,
+} from "./trunk/trunk-under-stream.ts";
 import { type Leftovers, release } from "./workspaces/release.ts";
 
 /** What taking a stream to the trunk needs to know. */
@@ -87,7 +92,7 @@ type StreamBesideTrunk = {
 };
 
 type StandingAgainstTrunk =
-  | { readonly kind: "on_top"; readonly trunk: string; readonly checkout: Bound }
+  | { readonly kind: "on_top"; readonly under: TrunkUnderStream; readonly checkout: Bound }
   | { readonly kind: "left_behind"; readonly checkout: Bound }
   | RebasedStream
   | InTrunk;
@@ -108,7 +113,7 @@ async function inTheTrunk(at: Integration, commit: CommitId): Promise<Integratio
 async function moveTrunkToVerified<Owed extends RoundOwed>(
   integration: Integration,
   head: CommitId,
-  trunk: string,
+  { trunk, onlyFrom }: TrunkUnderStream,
   roundOwed: Owed | undefined,
 ): Promise<boolean | Owed> {
   const { repository, remote } = integration;
@@ -117,7 +122,7 @@ async function moveTrunkToVerified<Owed extends RoundOwed>(
   const trunkRef = branchRef(integration.trunk);
   // Moves the trunk only if it is still where it was read. Otherwise someone else got in first.
   if (!remote) return (await askGitAndRefuseCutAnswer(repository, ["update-ref", trunkRef, head, trunk])).ok;
-  const sent = await publish(repository, head, remote);
+  const sent = await pushToRemote(repository, head, remote, onlyFrom);
   if (!sent.ok) {
     await followRemoteOfProject(integration.project, remote, integration.remoteReading);
     if ((await gitOutput(repository, ["rev-parse", trunkRef])) !== trunk) return false;
@@ -168,14 +173,6 @@ async function backToTheGates(
   return { kind: "rebased", head, ...(onto === undefined ? {} : { onto }) };
 }
 
-async function readTrunkUnderMove(
-  { project, repository, trunk, remote, remoteReading }: Integration,
-  readRemote: typeof followRemoteOfProject,
-): Promise<CommitId> {
-  if (remote) await readRemote(project, remote, remoteReading);
-  return branchHead(repository, trunk);
-}
-
 /**
  * The order may be given twice. Given again after the stream got in, it finds the commit in the
  * trunk and no workspace, since the workspace is given back then. With no workspace and the commit
@@ -184,12 +181,9 @@ async function readTrunkUnderMove(
 async function findStreamBesideTrunk(
   integration: Integration,
   verified: CommitId,
-  readRemote: typeof followRemoteOfProject,
+  trunk: CommitId,
 ): Promise<StreamBesideTrunk | InTrunk> {
   const { repository, checkout } = integration;
-  // The remote is read before the stream is judged against the trunk: what the owner or another
-  // boros put there is then where a stream that was left behind goes, in one move and not two.
-  const trunk = await readTrunkUnderMove(integration, readRemote);
   if (!checkout) {
     if (await isAncestor(repository, verified, trunk)) return { kind: "in_trunk", commit: verified };
     throw new Error(`The workspace of the stream ${integration.stream} is missing.`);
@@ -208,15 +202,17 @@ async function findStreamBesideTrunk(
 async function judgeStreamAgainstTrunk(
   integration: Integration,
   verified: CommitId,
-  readRemote: typeof followRemoteOfProject,
+  leavesTrunkUnsent: boolean,
 ): Promise<StandingAgainstTrunk> {
-  const standing = await findStreamBesideTrunk(integration, verified, readRemote);
+  // why: what the owner or another boros put in the remote is then where a stream that was left behind goes, in one move and not two; held by "reads the remote before it is put on top of a trunk that left it behind, and so goes on what the remote holds"
+  const under = await readTrunkUnderStreamAlone(integration, leavesTrunkUnsent);
+  const standing = await findStreamBesideTrunk(integration, verified, under.trunk);
   if (standing.kind !== "beside_trunk") return standing;
   const { trunk, head, checkout } = standing;
   // The branch moved after it was verified, as when a process died right after a rebase.
   // What is there now did not pass the gates, so it goes back to them instead of into the trunk.
   if (head !== verified) return backToTheGates(integration, checkout, verified);
-  if (await isAncestor(integration.repository, trunk, head)) return { kind: "on_top", trunk, checkout };
+  if (await isAncestor(integration.repository, trunk, head)) return { kind: "on_top", under, checkout };
   return { kind: "left_behind", checkout };
 }
 
@@ -230,6 +226,7 @@ async function rebaseStreamOnTrunk(
     integration.leftovers.branch,
     branchRef(integration.trunk),
     integration.retries,
+    (move) => refuseToTakeOtherStreamAlong(integration, move),
   );
   if (outcome.kind === "rebased") return backToTheGates(integration, checkout, verified);
   return answerClash(outcome.paths);
@@ -240,12 +237,11 @@ async function integrateStream<Owed extends RoundOwed = never>(
   verified: CommitId,
   roundOwed?: Owed,
 ): Promise<IntegrationOutcome | Owed> {
-  const readRemote = roundOwed ? readRemoteAndSendNothing : followRemoteOfProject;
-  const standing = await judgeStreamAgainstTrunk(integration, verified, readRemote);
+  const standing = await judgeStreamAgainstTrunk(integration, verified, roundOwed !== undefined);
   if (standing.kind === "in_trunk") return inTheTrunk(integration, standing.commit);
   if (standing.kind === "rebased") return standing;
   if (standing.kind === "on_top") {
-    const moved = await moveTrunkToVerified(integration, verified, standing.trunk, roundOwed);
+    const moved = await moveTrunkToVerified(integration, verified, standing.under, roundOwed);
     if (moved === true) return inTheTrunk(integration, verified);
     if (moved !== false) return moved;
   }
@@ -256,7 +252,7 @@ async function putStreamOnTopOfTrunk(
   integration: Integration,
   verified: CommitId,
 ): Promise<PutOnTrunkOutcome> {
-  const standing = await judgeStreamAgainstTrunk(integration, verified, readRemoteAndSendNothing);
+  const standing = await judgeStreamAgainstTrunk(integration, verified, true);
   if (standing.kind === "on_top") return { kind: "on_top" };
   if (standing.kind === "left_behind") return rebaseStreamOnTrunk(integration, standing.checkout, verified);
   return standing;
@@ -272,7 +268,8 @@ async function putOwnCommitsOnTop(
   verified: CommitId,
   place: PlaceForStream,
 ): Promise<PutOnTrunkOutcome> {
-  const standing = await findStreamBesideTrunk(integration, verified, readRemoteAndSendNothing);
+  const { here } = await readTrunksAndSendNothing(integration);
+  const standing = await findStreamBesideTrunk(integration, verified, here);
   if (standing.kind !== "beside_trunk") return standing;
   const { checkout, trunk } = standing;
   const onto = place.kind === "trunk" ? trunk : place.commit;
@@ -282,18 +279,19 @@ async function putOwnCommitsOnTop(
 async function takeStreamBack(integration: Integration): Promise<CommitId> {
   const { checkout, stream } = integration;
   if (!checkout) throw new Error(`The workspace of the stream ${stream} is missing.`);
-  const trunk = await readTrunkUnderMove(integration, readRemoteAndSendNothing);
-  return takeStreamBackToOwnCommits(bindStreamToMove(integration, checkout, trunk));
+  const { here } = await readTrunksAndSendNothing(integration);
+  return takeStreamBackToOwnCommits(bindStreamToMove(integration, checkout, here));
 }
 
 async function moveTrunkToBatch(integration: Integration, verified: CommitId): Promise<EntryOfBatchOutcome> {
   const { repository, trunk, project } = integration;
-  const trunkRead = await readTrunkUnderMove(integration, readRemoteAndSendNothing);
+  const { here: trunkRead } = await readTrunksAndSendNothing(integration);
+  const under = { trunk: trunkRead, onlyFrom: undefined };
   const batch = { repository, trunk, trunkRead, branchOfLast: integration.leftovers.branch, verified };
   const standing = await judgeBatchAgainstTrunk(batch);
   if (standing.kind !== "on_top") return standing;
   const roundOwed: RoundOwed | undefined = project.checks && { kind: "round_owed" };
-  const moved = await moveTrunkToVerified(integration, verified, trunkRead, roundOwed);
+  const moved = await moveTrunkToVerified(integration, verified, under, roundOwed);
   if (moved === true) return { kind: "in_trunk", commit: verified };
   return moved === false ? answerBatchNotTaken(batch) : moved;
 }

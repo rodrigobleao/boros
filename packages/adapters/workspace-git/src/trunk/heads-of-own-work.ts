@@ -1,4 +1,4 @@
-import { type CommitId, CommitIdSchema } from "@boros/kernel";
+import { type CommitId, CommitIdSchema, type StreamId } from "@boros/kernel";
 import { z } from "zod";
 import { branchHead, isAncestor } from "../candidate/checkout.ts";
 import { branchRef, gitOutput } from "../shared/git.ts";
@@ -58,24 +58,53 @@ export function isMoveLeftHalfDone(heads: HeadsOfOwnWork, head: CommitId): boole
   return isOnNoOther && heads.some(({ onOther }) => onOther);
 }
 
+type HeadBesideTrunk = {
+  readonly heads: HeadsOfOwnWork;
+  readonly head: string;
+  readonly trunk: string;
+};
+
+async function listPlacesUnderHead(
+  repository: string,
+  { heads, head, trunk }: HeadBesideTrunk,
+): Promise<PlaceOnOtherStream[]> {
+  const known = heads.find((each) => each.head === head);
+  const under: PlaceOnOtherStream[] = [];
+  for (const { onOther } of known ? [known] : heads) {
+    if (!onOther || (await isAncestor(repository, onOther.under, trunk))) continue;
+    if (await isAncestor(repository, onOther.under, head)) under.push(onOther);
+  }
+  return under;
+}
+
 export async function findPlaceOnOtherStream(
   { repository, branch }: BranchOfStream,
-  {
-    heads,
-    head,
-    trunk,
-  }: { readonly heads: HeadsOfOwnWork; readonly head: CommitId; readonly trunk: CommitId },
+  beside: HeadBesideTrunk,
 ): Promise<PlaceOnOtherStream | undefined> {
-  const known = heads.find((each) => each.head === head);
-  const places = known ? [known.onOther] : heads.map(({ onOther }) => onOther);
-  for (const place of places) {
-    if (!place || (await isAncestor(repository, place.under, trunk))) continue;
-    if (known) return place;
-    if (await isAncestor(repository, place.under, head)) {
-      throw new Error(
-        `The branch ${branch} is at ${head}, which boros did not make, on top of the commit ${place.under} of another stream that is not in the trunk. Its own commits cannot be told there, and it was left as it is: they were at ${place.own} before.`,
-      );
-    }
+  const { heads, head } = beside;
+  const [place] = await listPlacesUnderHead(repository, beside);
+  if (!place || heads.some((known) => known.head === head)) return place;
+  throw new Error(
+    `The branch ${branch} is at ${head}, which boros did not make, on top of the commit ${place.under} of another stream that is not in the trunk. Its own commits cannot be told there, and it was left as it is: they were at ${place.own} before.`,
+  );
+}
+
+export async function wasPutOnOtherStream(stream: BranchOfStream): Promise<boolean> {
+  const { heads } = await readHeadsOfOwnWork(stream);
+  return heads.some(({ onOther }) => onOther);
+}
+
+export async function refuseStreamOnOtherStream(
+  { repository, branch, stream }: BranchOfStream & { readonly stream: StreamId },
+  { head, trunk }: Omit<HeadBesideTrunk, "heads">,
+): Promise<void> {
+  const { heads } = await readHeadsOfOwnWork({ repository, branch });
+  let nearest: CommitId | undefined;
+  for (const { under } of await listPlacesUnderHead(repository, { heads, head, trunk })) {
+    if (!nearest || (await isAncestor(repository, nearest, under))) nearest = under;
   }
-  return undefined;
+  if (!nearest) return;
+  throw new Error(
+    `The stream ${stream} stands on the commit ${nearest} of another stream that is not in the trunk, so it was neither let into the trunk nor put on top of it.`,
+  );
 }

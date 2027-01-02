@@ -3,7 +3,8 @@ import { type CommitId, CommitIdSchema } from "@boros/kernel";
 import { isAncestor } from "../candidate/checkout.ts";
 import { askGitAndRefuseCutAnswer, branchRef, gitOutput, trunkOf } from "../shared/git.ts";
 import { mergedTree } from "./rebase.ts";
-import { followRemoteOfProject, type RemoteReading, remoteOf } from "./remote.ts";
+import { type RemoteReading, remoteOf } from "./remote.ts";
+import { followRemoteOfProject } from "./trunk-reading.ts";
 
 type CommitToMake = { readonly tree: string; readonly onto: string; readonly message: string };
 

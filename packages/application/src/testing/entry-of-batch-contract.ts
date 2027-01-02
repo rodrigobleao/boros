@@ -2,7 +2,7 @@ import type { CommitId, StreamId } from "@boros/kernel";
 import { describe, expect, it } from "vitest";
 import { type ProjectConfig, ProjectConfigSchema } from "../project/project.ts";
 import { PROJECT_CHECKED_ONCE_WHOLE } from "./checked-projects.ts";
-import { onCommit, readStreamWithFiles } from "./own-commits.ts";
+import { putThreeStreamsTogether, readTrunkAndBatch } from "./own-commits.ts";
 import {
   first,
   type MakeWorkspaces,
@@ -12,26 +12,6 @@ import {
   third,
   type WorkspacesUnderTest,
 } from "./workspaces-under-test.ts";
-
-const BATCH = [first, second, third];
-
-async function putThreeStreamsTogether(under: WorkspacesUnderTest) {
-  const ofFirst = await sealed(under, first, { "model.txt": "a book\n" });
-  const ownOfSecond = await sealed(under, second, { "endpoint.txt": "GET /books\n" });
-  const ownOfThird = await sealed(under, third, { "notes.txt": "one\n" });
-  const { workspaces, project } = under;
-  await workspaces.putOwnCommitsOnTopOf(project, second, ownOfSecond, onCommit(ofFirst));
-  const ofSecond = await workspaces.streamHead(project, second);
-  await workspaces.putOwnCommitsOnTopOf(project, third, ownOfThird, onCommit(ofSecond));
-  const ofThird = await workspaces.streamHead(project, third);
-  return { ofFirst, ofSecond, ofThird };
-}
-
-async function readTrunkAndBatch(under: WorkspacesUnderTest) {
-  const streams = [];
-  for (const stream of BATCH) streams.push(await readStreamWithFiles(under, stream));
-  return { trunk: await under.trunk(), offered: await under.offered(third), streams };
-}
 
 async function expectTwiceAndNothingMoved(
   under: WorkspacesUnderTest,

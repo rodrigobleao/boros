@@ -7,7 +7,7 @@ import { GitCheckup } from "../../checkup.ts";
 import { type GitResult, git, gitOutput } from "../../shared/git.ts";
 import { commitAt, createRemote, createRepository, pushedElsewhere } from "../../testing/index.ts";
 import type { Retries } from "../rebase.ts";
-import { followRemote, protocolOfAddress, publish } from "../remote.ts";
+import { followRemote, protocolOfAddress, pushToRemote } from "../remote.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-remote-protocols-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -40,7 +40,7 @@ async function fetchFrom(url: string): Promise<string> {
 }
 
 async function pushTo(url: string): Promise<string> {
-  const sent: GitResult = await publish(repository, await commitAt(repository, "main"), remoteAt(url));
+  const sent: GitResult = await pushToRemote(repository, await commitAt(repository, "main"), remoteAt(url));
   return sent.ok ? "" : sent.output;
 }
 

@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ProjectConfig, subjectOfMomentaryTroubles, type Troubles } from "@boros/application";
-import { MS_PER_MINUTE } from "@boros/kernel";
+import { type CommitId, CommitIdSchema, MS_PER_MINUTE } from "@boros/kernel";
 import { isAncestor } from "../candidate/checkout.ts";
 import {
   allowProtocolAlone,
@@ -202,14 +202,19 @@ async function followRemoteBack(repository: string, back: MovedBack, told?: Remo
  * Takes a commit to the branch of the remote. The remote takes it only when the commit grew from
  * what the branch holds, so nothing that someone else put there is ever lost.
  */
-export function publish(repository: string, commit: string, remote: Remote): Promise<GitResult> {
-  const where = `${commit}:${branchRef(remote.branch)}`;
+export function pushToRemote(
+  repository: string,
+  commit: string,
+  remote: Remote,
+  onlyFrom?: CommitId,
+): Promise<GitResult> {
   return runGitReachingRemote(repository, remote, [
     "push",
+    ...(onlyFrom === undefined ? [] : [`--force-with-lease=${branchRef(remote.branch)}:${onlyFrom}`]),
     // unobservable: fence: without it git still fails on such an address, since nothing is left to push to
     "--",
     remote.url,
-    where,
+    `${commit}:${branchRef(remote.branch)}`,
   ]);
 }
 
@@ -257,23 +262,34 @@ export async function followRemote(
   limits: RemoteLimits = REMOTE_LIMITS,
   told?: RemoteTroubles,
 ): Promise<void> {
-  const ahead = await bringTrunkFromRemote(repository, trunk, remote, retries, limits, told);
-  if (ahead === undefined) return;
-  const sent = await publish(repository, ahead, remote);
-  if (!sent.ok)
-    throw makeErrorOfFailedRemoteCall(`The remote did not take the trunk ${trunk} of boros.`, sent);
-  await markRemoteBranchAt(repository, trunk, ahead);
+  const read = await bringTrunkFromRemote(repository, trunk, remote, retries, limits, told);
+  await sendTrunkThatIsAhead(repository, trunk, remote, read);
 }
 
-async function bringTrunkFromRemote(
+export async function sendTrunkThatIsAhead(
+  repository: string,
+  trunk: string,
+  remote: Remote,
+  { here, there }: TrunksRead,
+): Promise<void> {
+  if (here === there) return;
+  const sent = await pushToRemote(repository, here, remote);
+  if (!sent.ok)
+    throw makeErrorOfFailedRemoteCall(`The remote did not take the trunk ${trunk} of boros.`, sent);
+  await markRemoteBranchAt(repository, trunk, here);
+}
+
+export type TrunksRead = { readonly here: CommitId; readonly there?: CommitId };
+
+export async function bringTrunkFromRemote(
   repository: string,
   trunk: string,
   remote: Remote,
   retries: Retries,
   limits: RemoteLimits,
   told: RemoteTroubles | undefined,
-): Promise<string | undefined> {
-  const theirs = await readBranchOfRemote(repository, remote, retries, limits);
+): Promise<TrunksRead> {
+  const theirs = CommitIdSchema.parse(await readBranchOfRemote(repository, remote, retries, limits));
   const trunkRef = branchRef(trunk);
   const found = await askGitAndRefuseCutAnswer(repository, ["rev-parse", trunkRef]);
   const ours = found.ok ? found.output : "";
@@ -285,36 +301,17 @@ async function bringTrunkFromRemote(
   if (known !== theirs && (await isAncestor(repository, theirs, known))) {
     const was = ours === theirs ? known : ours;
     await followRemoteBack(repository, { trunk, branch: remote.branch, was, theirs }, told);
-    return undefined;
+    return { here: theirs, there: theirs };
   }
   await markRemoteBranchAt(repository, trunk, theirs);
   if (ours === "" || (await isAncestor(repository, ours, theirs))) {
     await gitOutput(repository, ["update-ref", trunkRef, theirs]);
-    return undefined;
+    return { here: theirs, there: theirs };
   }
   if (!(await isAncestor(repository, theirs, ours))) {
     throw new Error(
       `The trunk ${trunk} of boros and the branch ${remote.branch} of the remote each hold what the other does not: ${ours} here and ${theirs} there.`,
     );
   }
-  return ours;
-}
-
-export function followRemoteOfProject(
-  project: ProjectConfig,
-  remote: Remote,
-  reading: RemoteReading,
-): Promise<void> {
-  const told = { troubles: reading.troubles, project: project.id };
-  return followRemote(project.repository, project.trunk, remote, reading.retries, REMOTE_LIMITS, told);
-}
-
-export async function readRemoteAndSendNothing(
-  project: ProjectConfig,
-  remote: Remote,
-  reading: RemoteReading,
-): Promise<void> {
-  const told = { troubles: reading.troubles, project: project.id };
-  const { repository, trunk } = project;
-  await bringTrunkFromRemote(repository, trunk, remote, reading.retries, REMOTE_LIMITS, told);
+  return { here: CommitIdSchema.parse(ours), there: theirs };
 }

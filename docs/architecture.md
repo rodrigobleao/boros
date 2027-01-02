@@ -2202,7 +2202,8 @@ A stream enters by a push that the remote takes only when the commit grew from w
 When someone else got there first, the stream goes on top of their work and back to the gates, as it does when the trunk moves here.
 boros keeps how far it knows the branch of the remote to have gone, moved when it reads the remote and when the remote takes a commit of boros.
 A trunk that is ahead of the remote is sent there, unless the remote is behind that point: then the owner moved the branch back, as to force out a bad commit, and the trunk of boros follows it back instead, which is told as a trouble once.
-Only `putOnTopOfTrunk`, `putOwnCommitsOnTopOf` and `takeBackToOwnCommits`, and `moveTrunkToLastOfBatch` when it leaves the batch behind or a round is owed, leave such a trunk unsent: each judges the stream against the trunk that is here, and the next order that reads the remote sends it.
+Only `putOnTopOfTrunk`, `putOwnCommitsOnTopOf` and `takeBackToOwnCommits`, and `moveTrunkToLastOfBatch` when it leaves the batch behind or a round is owed, and `integrate` when it is given so that a round may be owed or when it refuses a stream that stands on another, leave such a trunk unsent: each judges the stream against the trunk that is here, and the next order that reads the remote sends it.
+A stream that was put on another enters the remote only if the branch there is still where it was read, so a commit under it that the owner forced out right then is not sent again with it.
 The secret of the remote is handed to git by a program that the project names, and is written nowhere.
 A git that reaches the remote may use the protocol of its address and no other, and every other git of the adapter may use none.
 Record 0021 says why.
@@ -3308,7 +3309,8 @@ Everything boros knows is in the store, so the process may be killed and started
 
 - Streams that stand one on the other enter together with `moveTrunkToLastOfBatch`, which takes the last of them and its verified commit and moves the trunk to that commit in one move, at the remote first.
   It answers `in_trunk` once the trunk holds the commit, also when it is given again, and when the remote took the push and its answer was lost.
-  When the trunk is not under that commit any more, or the branch of the last is not at it, the answer is `left_behind` and nothing moves: `integrate` would put the last on top of the trunk with every commit of its branch, and so carry those of the other streams along.
+  When the trunk is not under that commit any more, or the branch of the last is not at it, the answer is `left_behind` and nothing moves: no stream of the batch can be put on top of the trunk as its branch is, with the commits of the others in it.
+  Each goes there by `putOwnCommitsOnTopOf` or after `takeBackToOwnCommits`, since `integrate` and `putOnTopOfTrunk` refuse a stream that stands on another.
   When the project names checks at the remote and they did not pass exactly the files of that commit, as kept for the last stream, it answers `round_owed` and nothing moves.
   A trunk that did not take the commit and is still where it was read makes the order fail, so it is given again and the batch is not undone for it.
   It gives back no workspace: `integrate` then answers `merged` for each of the streams with its own commit and gives its workspace back, in any order, since the trunk holds them all.
@@ -3330,7 +3332,13 @@ Everything boros knows is in the store, so the process may be killed and started
   What stood on another stream is forgotten there last, once the folder follows, when the stream was taken back or was put on a commit that the trunk holds: it is a branch like any other then, and so is one whose other stream entered meanwhile.
   Taking back changes nothing of a branch like any other, not even loose work.
 
-- A commit that boros did not put there, on top of another stream that is not in the trunk, makes both orders fail with the branch left where it is: the work on it would be lost or taken for that of the other.
+- `integrate` and `putOnTopOfTrunk` fail for a stream that stands on a commit of another stream that the trunk does not hold, and the error names the stream and that commit.
+  Nothing judged the middle of a batch at the remote, and a rebase of its whole branch would take the commits of the other streams for its own.
+  They read that from the same heads under `refs/boros/own-work/`, whatever commit was verified and also for a commit that boros did not put there, after the trunk was read from the remote and before anything is sent or the folder is touched, so a refusal changes nothing and comes again when the order is given again.
+  A trunk that moves between its reading and its move is judged again right before the rebase, and the order then fails the same way when it no longer holds the commit under the stream; the folder may have been put on its branch by then, with what was loose in it gone.
+  Once the trunk holds that commit, or the stream was taken back or put on the trunk with its own commits, both orders do what they do for any stream.
+
+- A commit that boros did not put there, on top of another stream that is not in the trunk, makes `putOwnCommitsOnTopOf` and `takeBackToOwnCommits` fail with the branch left where it is: the work on it would be lost or taken for that of the other.
   So a stream is taken back before anything is sealed on it.
 
 - What a stream holds is read from its branch, never from where its folder is.
@@ -3470,6 +3478,7 @@ These ports each have one contract suite, which the adapter and the fake of the 
   It answers that the verified commit is on top already, the head that the branch is at when that is another one, with the trunk commit it was put `onto` when boros made it, the clash as `integrate` tells it, or that the trunk already holds the branch; no use case calls it yet.
   Its part `describePuttingOwnCommits` holds `putOwnCommitsOnTopOf` and `takeBackToOwnCommits`, which put a stream on another and take it back; they read the trunk from the remote, enter nothing and send nothing, and no use case calls them yet.
   Its part `describeEntryOfBatch` holds `moveTrunkToLastOfBatch`, and the entry of each stream of the batch after it.
+  Its part `describeStreamsOnOtherStreams` holds that `integrate` and `putOnTopOfTrunk` refuse a stream that stands on another that is not in the trunk and change nothing, and what they answer once it stands on none.
   Its part `describeOwnChangeToldToGates` holds what the patch and `added` tell of a stream that stands on another.
   Its part `describePuttingWorkOnTrunk` holds `putOnTrunk`, which no use case calls yet.
   Its part `describeRoundOwedBeforeTrunk` holds the order that lets a stream in only when its very files passed.

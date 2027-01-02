@@ -272,6 +272,7 @@ export async function rebaseOn(
   branch: string,
   trunk: string,
   retries: Retries = REBASE_RETRIES,
+  refuseToRebase?: (move: { readonly head: string; readonly trunk: string }) => Promise<void>,
 ): Promise<{ readonly kind: "rebased" } | { readonly kind: "conflict"; readonly paths: readonly string[] }> {
   let said = "";
   // The first try waits for nothing. Each of the others comes after its wait.
@@ -279,6 +280,7 @@ export async function rebaseOn(
     if (wait !== undefined) await retries.pause(wait);
     const was = await outputInside(checkout, ["rev-parse", branchRef(branch)]);
     const top = await outputInside(checkout, ["rev-parse", trunk]);
+    await refuseToRebase?.({ head: was, trunk: top });
     const made = await madeAgain(checkout, was, top, stopAtAnyClash);
     if (made.kind !== "made") {
       return { kind: "conflict", paths: await findClashingPathsOfWholeWork(checkout, was, top, made.paths) };

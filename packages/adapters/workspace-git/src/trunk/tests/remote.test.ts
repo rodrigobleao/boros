@@ -15,7 +15,7 @@ import {
   receivingWith,
 } from "../../testing/index.ts";
 import type { Retries } from "../rebase.ts";
-import { credentialSettings, followRemote, publish, type Remote, reachOf, remoteOf } from "../remote.ts";
+import { credentialSettings, followRemote, pushToRemote, type Remote, reachOf, remoteOf } from "../remote.ts";
 
 const root = mkdtempSync(join(tmpdir(), "boros-remote-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -100,7 +100,7 @@ describe("the trunk of boros, for a project that is kept somewhere else", () => 
     await verifiedHere();
     await followRemote(repository, "main", remote, waits(0).retries);
     const writing = { ...remote, url: `--receive-pack=touch ${marker}` };
-    expect((await publish(repository, await commitAt(repository, "main"), writing)).ok).toBe(false);
+    expect((await pushToRemote(repository, await commitAt(repository, "main"), writing)).ok).toBe(false);
     expect(existsSync(marker)).toBe(false);
   });
 

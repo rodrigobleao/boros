@@ -58,6 +58,17 @@ export async function openShopOfStreams(folder: string) {
     return { other, verified, last, placed: await headOfSecond() };
   };
 
+  const putThreeTogether = async () => {
+    const ofFirst = await sealStep(first, { "model.txt": "a book\n" });
+    const ownOfSecond = await sealStep(second, { "endpoint.txt": "GET /books\n" });
+    const ownOfThird = await sealStep(third, { "prices.txt": "12\n" });
+    await putSecond(ownOfSecond, onCommit(ofFirst));
+    const ofSecond = await headOfSecond();
+    await workspaces.putOwnCommitsOnTopOf(project, third, ownOfThird, onCommit(ofSecond));
+    const ofThird = await workspaces.streamHead(project, third);
+    return { ofFirst, ownOfSecond, ofSecond, ownOfThird, ofThird };
+  };
+
   return {
     folder,
     project,
@@ -67,6 +78,7 @@ export async function openShopOfStreams(folder: string) {
     putSecond,
     headOfSecond,
     putSecondOnFirst,
+    putThreeTogether,
     takeSecondBack: (boros = workspaces) => boros.takeBackToOwnCommits(project, second),
     git: (args: readonly string[]) => gitOutput(repository, args),
   };

@@ -9,7 +9,6 @@ import { gitOutput } from "../shared/git.ts";
 import { commitAt, createRemote, receivingWith, watchingGit } from "../testing/index.ts";
 import {
   first,
-  onCommit,
   openShopOfStreams,
   type ShopOfStreams,
   second,
@@ -60,17 +59,6 @@ function projectKept(place: (typeof PLACES)[number]): { project: ProjectConfig; 
     : { project: shop.project, holder: shop.project.repository };
 }
 
-async function putThreeTogether() {
-  const ofFirst = await shop.sealStep(first, { "model.txt": "a book\n" });
-  const ownOfSecond = await shop.sealStep(second, { "endpoint.txt": "GET /books\n" });
-  const ownOfThird = await shop.sealStep(third, { "prices.txt": "12\n" });
-  await shop.putSecond(ownOfSecond, onCommit(ofFirst));
-  const ofSecond = await shop.headOfSecond();
-  await shop.workspaces.putOwnCommitsOnTopOf(shop.project, third, ownOfThird, onCommit(ofSecond));
-  const ofThird = await shop.workspaces.streamHead(shop.project, third);
-  return { ofFirst, ofSecond, ofThird };
-}
-
 const readBranchesOfStreams = () => shop.git(["for-each-ref", "refs/heads/boros"]);
 
 async function readBothTrunks() {
@@ -84,7 +72,7 @@ function commitFromOutside(holder: string): Promise<string> {
 describe("three streams that stand one on the other, entering the trunk together", () => {
   it.each(PLACES)("move the trunk of a project kept %s once, and each is merged", async (place) => {
     const { project, holder } = projectKept(place);
-    const { ofFirst, ofSecond, ofThird } = await putThreeTogether();
+    const { ofFirst, ofSecond, ofThird } = await shop.putThreeTogether();
     const received = join(shop.folder, "received");
     await receivingWith(remote, `cat >> '${received}'`);
 
@@ -111,7 +99,7 @@ describe("a trunk that something else moves before the streams that enter togeth
     "leaves them behind when it moved before it was read, in a project kept %s",
     async (place) => {
       const { project, holder } = projectKept(place);
-      const { ofThird } = await putThreeTogether();
+      const { ofThird } = await shop.putThreeTogether();
       const branches = await readBranchesOfStreams();
       const theirs = await commitFromOutside(holder);
       await gitOutput(holder, ["update-ref", TRUNK, theirs]);
@@ -127,7 +115,7 @@ describe("a trunk that something else moves before the streams that enter togeth
     "leaves them behind when it moved after it was read and before it took them, in a project kept %s",
     async (place) => {
       const { project, holder } = projectKept(place);
-      const { ofThird } = await putThreeTogether();
+      const { ofThird } = await shop.putThreeTogether();
       const branches = await readBranchesOfStreams();
       const theirs = await commitFromOutside(holder);
       const move = place === "at a remote" ? PUSH_OF_TRUNK : `*"update-ref ${TRUNK} ${ofThird}"*`;
@@ -144,7 +132,7 @@ describe("a trunk that something else moves before the streams that enter togeth
   );
 
   it("is sent to no remote that does not hold it yet when it leaves them behind", async () => {
-    const { ofThird } = await putThreeTogether();
+    const { ofThird } = await shop.putThreeTogether();
     const ours = await commitFromOutside(shop.project.repository);
     await shop.git(["update-ref", TRUNK, ours]);
 
@@ -153,7 +141,7 @@ describe("a trunk that something else moves before the streams that enter togeth
   });
 
   it("is no reason to leave them behind when it could not be moved and is where it was", async () => {
-    const { ofThird } = await putThreeTogether();
+    const { ofThird } = await shop.putThreeTogether();
     await boros.trunkHead(shop.project);
     const lock = join(shop.project.repository, `${TRUNK}.lock`);
     writeFileSync(lock, "");
@@ -184,19 +172,19 @@ describe("a remote that fails while streams enter together", () => {
   }
 
   it("moves nothing when it is away as it is read, and takes them once it is back", async () => {
-    const { ofThird } = await putThreeTogether();
+    const { ofThird } = await shop.putThreeTogether();
     renameSync(remote, `${remote}.away`);
     await expectNothingMovedAndThenEntry(ofThird);
   });
 
   it("moves nothing when it goes away before the push, and takes them once it is back", async () => {
-    const { ofThird } = await putThreeTogether();
+    const { ofThird } = await shop.putThreeTogether();
     watchGit({ before: `case "$*" in ${PUSH_OF_TRUNK}) mv '${remote}' '${remote}.away' ;; esac` });
     await expectNothingMovedAndThenEntry(ofThird);
   });
 
   it("says that the batch is in the trunk when the remote took it and its answer was lost", async () => {
-    const { ofThird } = await putThreeTogether();
+    const { ofThird } = await shop.putThreeTogether();
     watchGit({ after: `case "$*" in ${PUSH_OF_TRUNK}) exit 128 ;; esac` });
 
     const entered = { kind: "in_trunk", commit: ofThird };
@@ -216,7 +204,7 @@ describe("a boros that dies while streams enter together", () => {
       moved: ["there", "here"],
     },
   ])("$when is followed by one that takes them with the same order", async ({ dies, at, moved }) => {
-    const { ofFirst, ofThird } = await putThreeTogether();
+    const { ofFirst, ofThird } = await shop.putThreeTogether();
     await boros.trunkHead(keptAtRemote);
     const dead = join(shop.folder, "dead");
     const dying = `case "$*" in ${at}) case "$*" in *${ofThird}*) touch '${dead}' ;; esac ;; esac`;

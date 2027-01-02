@@ -3,6 +3,7 @@ import type { PutOnTrunkOutcome, WayOntoTrunk } from "../merge/way-onto-trunk.ts
 import {
   type BranchOfOwnCommits,
   putOwnCommitsInMemory,
+  refuseBranchOnOtherInMemory,
   takeBranchBackInMemory,
 } from "./memory-own-commits.ts";
 import type { MemoryRepository } from "./memory-repository.ts";
@@ -39,7 +40,10 @@ export function answerWayOntoTrunkInMemory(
   };
 
   const moveBranchOnTrunk = (stream: StreamId, verified: CommitId): PutOnTrunkOutcome =>
-    moveBranch(stream, verified, (branch) => putBranchOnTrunkInMemory(repository, branch, verified));
+    moveBranch(stream, verified, (branch) => {
+      refuseBranchOnOtherInMemory(repository, branch, stream);
+      return putBranchOnTrunkInMemory(repository, branch, verified);
+    });
 
   const putOnTopOfTrunk: WayOntoTrunk["putOnTopOfTrunk"] = async (_, stream, verified) =>
     moveBranchOnTrunk(stream, verified);
