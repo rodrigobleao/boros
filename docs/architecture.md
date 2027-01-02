@@ -1927,7 +1927,7 @@ The forge ended it, or never ran it: a run that was cancelled, one that could no
 A stream that was charged for it would spend its attempts and its ladder on code that is fine.
 So when every check has ended, boros asks the forge to run such a job again, one at a time, since GitHub runs no job again while it runs another of the same workflow again, as many times as `reruns` of the project says: 2 when left out, 0 to never ask.
 How many times a check was run is counted from the runs that the forge lists, so a boros that died counts the same when it asks again.
-With no run left, with a forge that will not run the job again, with a check that was not started in the time it has for that, or with no check listed at all, the judgement fails instead of answering: the stream stops with `effect_failed`, which says what happened and which boros takes up again by itself, with the same files as a new commit that the forge judges afresh.
+With no run left, with a forge that will not run the job again, with a check that was not started in the time it has for that, with a workflow run that did not end in the time it has to start its next check, or with no check listed at all, the judgement fails instead of answering: the stream stops with `effect_failed`, which says what happened and which boros takes up again by itself, with the same files as a new commit that the forge judges afresh.
 No attempt of the step is spent.
 The same holds for a check that ran and said it could tell nothing: a job of the mutation gate prints `The mutation gate could tell nothing about this change.` on a line of its own when its tool reaches no verdict or no count of what the change needs, or when its shards do not name the same count, the same count left to try, the same number of needed shards and the same split, and a failed check whose log holds that line refuses nothing and is not run again.
 Three things stay a refusal: a check that failed for any other reason, a job that the forge cancelled at its own time limit, which its log or its annotations say, and a check that did not end in the time of the project since its start.
@@ -2008,6 +2008,7 @@ Such a run is waiting for the forge to start its next check, and is waited for u
 Past that the trunk is left unread, and no check is blamed for it.
 A listed check has the two times that it has on a candidate: one past its time since its start refuses the trunk, and one that was never started leaves it unread.
 A run with no check listed, as other programs leave at GitHub, is not waited for.
+A candidate does not pass either while the workflow run behind one of its listed checks goes on, whatever branch that run is of: it is waited for in the same way and for as long, and past that the commit is not judged and no check is blamed.
 
 So a trunk is green in one of two ways.
 Its checks ran on it, and the log names no earlier run.
@@ -2016,19 +2017,24 @@ The log then holds the page of that run, and the history and the summary show it
 A check of that name that was skipped, or that holds no such number, says nothing, and a check of the trunk that refused still refuses it.
 Only a reading of the trunk names an earlier run: the answer about a candidate never does.
 
-The workflow `verify` of this repository stands on an earlier run in that way, so that what a stream brings into the trunk is not checked twice.
-On a push to the trunk its first job, `earlier-run`, compares the tree of the pushed commit with the tree of the head commit of the newest 100 runs of the workflow, and never one commit with the other.
+The workflow `verify` of this repository stands on an earlier run in that way, so that a tree that passed is not checked twice: not on the trunk that a stream enters, nor on the branch of the stream when the commit that enters is taken there.
+On a push to the trunk, and on one to a branch under `boros/checks/` but for `boros/checks/+trunk`, its first job, `earlier-run`, compares the tree of the pushed commit with the tree of the head commit of the newest 100 runs of the workflow, and never one commit with the other.
 It takes a run only when a push to a branch under `boros/checks/` started it, it passed as a whole, and the two trees are the same.
-Then the jobs that judge the tree, `static`, the two parts of `verify` and `pattern-scan`, do not run, and a job named `stands on run` and the number of that run passes in their place.
+Then the jobs that judge the tree, `static`, the two parts of `verify`, `pattern-scan`, the shards of the mutation gate and `mutation`, do not run, and a job named `stands on run` and the number of that run passes in their place.
+The job `mutation` is left out with its shards, since it would find no status of any of them and fail.
 A tree that was not checked before is told apart by finding no such run, and every doubt counts as not checked.
-So everything runs on a push made by hand and on a merge that changed the tree, when the only runs with that tree failed, were cancelled, have not ended or are of the trunk itself, and when GitHub did not give the list or it could not be read; the log of `earlier-run` says which.
-`key-scan` runs on every push: an equal tree says nothing of a key that one commit added and the next took out.
-Since the trunk may stand on the run of a branch alone, that run judges all that the branch brings and not only its last push: `pattern-scan` reads there every file of code that the branch changed since it left the trunk, so a line that refused an earlier push refuses the next one too, and it reads every file of code when the trunk already holds the commit.
-On a branch under `boros/checks/` the jobs `earlier-run` and `stands-on-run` are skipped, `static` runs only when the branch is one of work by hand, and every other job runs; `key-scan` and the shards of the mutation gate wait for no other job there, so the list that boros reads never holds only skipped checks.
+So every job of a push runs when its tree is new, as after work by hand or a merge that changed it, when the only runs with that tree failed, were cancelled, have not ended or are of the trunk itself, and when GitHub did not give the list or it could not be read; the log of `earlier-run` says which.
+The same holds when `earlier-run` itself failed or was skipped: GitHub skips with it a job that needs it, unless the condition of that job holds `!cancelled()`, as that of every job that judges the tree does.
+On `boros/checks/+trunk` it is always skipped: the files of the trunk nearly always passed in the round of the stream that brought them, and what is asked there is whether a check refuses them now.
+`key-scan` has no condition and runs on every push: an equal tree says nothing of a key that one commit added and the next took out.
+It builds a published scanner at a fixed version, which Go checks against the public log of the checksums of modules, and only `.github/gitleaks.toml` lets a finding through: neither a comment in a file nor a list of findings to ignore does.
+Since the trunk, or a later push to a branch, may stand on the run of a branch alone, that run judges all that the branch brings and not only its last push: `pattern-scan` reads there every file of code that the branch changed since it left the trunk, so a line that refused an earlier push refuses the next one too, and it reads every file of code when the trunk already holds the commit.
+On a branch under `boros/checks/` that stands on no run, `static` runs only when the branch is one of work by hand, and every other job that judges the tree runs; on the trunk the mutation gate does not run, since the trunk holds what already passed it.
+Every job that judges the tree waits for `earlier-run`, so for a moment the list that boros reads holds only that job and `key-scan`: it passes no candidate then, since the workflow run behind them goes on.
 The mutation gate starts 16 shards, and uses as many of them as the change needs.
 Each shard first counts the wrong changes of the whole change, before the full install, and from those that kept verdicts leave to try takes how many shards are needed: one for each 80, rounded up, at least 2 and at most 16.
 A shard whose number is above that says that it is not needed and passes at once, and one that cannot learn the number tries nothing and says that it could tell nothing about the change.
-The needed shards prepare a large change together, and no job counts or prepares for them: GitHub lists a job that waits for another only once that one ended, and until then every listed check could have passed while no shard was listed.
+The needed shards prepare a large change together, and no job counts or prepares for them: the one job that they wait for is `earlier-run`.
 Each needed shard runs its part of the test files on the code as it is, uploads what it saw, and looks for the parts of the others for about ten minutes.
 A run of the workflow has one decision about the split of the wrong changes, the joined parts or the hash, since shards that split them differently leave some that nobody tries.
 A shard answers `parts` when it holds every part, and `hash` when its time to look is over or it could write no part of its own; the first answer is kept as the artifact `mutation-parts-or-hash`, and nothing replaces it.
@@ -2042,7 +2048,7 @@ A shard that left nothing is one of these also when its number is above the need
 The rounds of one stream hand their noticed wrong changes on, so that a round does not try again what a test noticed in an earlier one and nothing since could alter.
 Between two rounds the verdicts are one file in the cache of the forge, under a key with the branch, the number of the run and its attempt, which is written once.
 An artifact of another run cannot be read without a token, and this workflow, which runs on work that nobody has read, gets none; the cache needs none, and a branch reads there only what it wrote itself and what the trunk wrote.
-No run on the trunk writes any of it.
+No run on the trunk writes any of it, and a round that stands on an earlier run neither reads nor writes it, so the next one starts with what the last judged round left.
 Before the count each shard restores the newest file of its branch, and the first shard that has an answer keeps it as the artifact `mutation-noticed-at-start`, which nothing replaces; a file that is missing, cut short or not of that form is answered with an empty set.
 Every shard then counts, prepares and tries with the kept set and not with what it restored itself, in a repeated attempt too, since shards that start far apart may restore different files.
 A shard that cannot read the set after a few looks goes on as if nothing was kept, and when it then counts otherwise than the others the job `mutation` says that it could tell nothing.
@@ -2056,9 +2062,9 @@ In this repository each check of a stream runs in one place.
 Lint, typecheck and rules run as gates of this machine for the work of boros, after every session and again after every rebase.
 The tests, the two scans and the mutation gate run at the forge.
 The test runner divides the tests by files over two machines, the two parts of the job `verify`, and the workflow passes only when both parts pass.
-Lint, typecheck and rules answer the same on the same tree, so the forge runs them, in the job `static`, only for a push that boros did not check here.
-That is a push made by hand to the trunk, when no earlier run answers for its tree, and a push to a branch under `boros/checks/hand-`, which is how work by hand is offered.
-Leaving `static` out for a stream is safe because every tree that boros takes into the trunk passed the gates here, after its last rebase too, so the trunk may stand on a run that skipped it.
+Lint, typecheck and rules answer the same on the same tree, so the forge runs them, in the job `static` and apart from the tests, which may fail now and then, only for a push that boros did not check here.
+That is a push made by hand to the trunk and a push to a branch under `boros/checks/hand-`, which is how work by hand is offered, when no earlier run answers for its tree.
+Leaving `static` out for a stream is safe because every tree that boros takes into the trunk passed the gates here, after its last rebase too, so the trunk, or a branch with the same tree, may stand on a run that skipped it.
 That holds while the project file of this repository names the three commands as gates, and while work by hand is offered under that prefix: any other branch under `boros/checks/` is taken for one of a stream.
 The condition of the job names the branches that are left out and not those that are let in, so a ref of any other kind would run it.
 The name `static` does not belong in `checks.certain` of that project file: the forge lists the check as skipped for a stream, which passes it, and it refuses nothing there.
@@ -2121,6 +2127,7 @@ The refusal that made boros ask waits for the answer before it is reported.
 
 What is judged is a new commit with the files of the trunk, on top of it, since a forge repeats its first answer about a commit that it judged.
 It goes to the branch `boros/checks/+trunk`, a name that no stream can have, and it is the same commit when the same question is asked again, by another stream or after boros died.
+The workflow `verify` always judges that branch in full and never lets it stand on an earlier run, whose old answer would hide that a check refuses the trunk now.
 Each commit of the trunk is asked about once for each check, and the store keeps the answer.
 When the check passes there, that is kept too, and the refusals count as any other.
 When another check is the one that refuses it, nothing is kept and no trouble is told: the refusal counts, and the next refusal that fits asks again.
@@ -2160,7 +2167,8 @@ It is no gate: nobody approves it, since boros has one owner and its own review,
 The trunk still moves by the push of boros, as it does without one.
 
 - Right before boros asks the trunk to take a verified commit, it takes that commit to the branch of the stream at the remote, `boros/checks/` and the name of the stream, and opens the pull request from there onto the trunk of the remote.
-  The workflows that run on that branch run once more, on the commit that enters, and nobody waits for them.
+  That push, which is not made when the branch holds that very commit already, starts the workflows of that branch again, and nobody waits for them; the pull request itself starts none.
+  The workflow `verify` stands there on the round that the same files passed, as "Checks that run where the remote is" says, so its jobs that judge the tree do not run again.
 
 - When the trunk of the remote takes the commit, GitHub sees by itself that the pull request is in, and shows it as merged.
   The branch is taken away from the remote after that, as it is without a pull request.

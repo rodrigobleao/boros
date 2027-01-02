@@ -6,6 +6,7 @@ import { REPOSITORY, type Stage, shopWith } from "./shop.ts";
 /** The commit whose checks these tests ask about, and where GitHub lists every run of them. */
 export const COMMIT = CommitIdSchema.parse("a".repeat(40));
 export const RUNS = `/repos/${REPOSITORY}/commits/${COMMIT}/check-runs?per_page=100&filter=all`;
+export const SUITES = `/repos/${REPOSITORY}/commits/${COMMIT}/check-suites?per_page=100`;
 
 /** A run of a check, as GitHub lists one. */
 export type Run = {
@@ -103,6 +104,7 @@ export function checksOf(
       asked += 1;
       return { status: 200, body: { check_runs: answer } };
     }
+    if (call.path === SUITES) return { status: 200, body: { check_suites: [] } };
     const then = Object.entries(said.again ?? {}).find(([id]) => call.path === rerunOf(Number(id)))?.[1];
     if (then === undefined || call.method !== "POST") return more[call.path];
     listed = then;

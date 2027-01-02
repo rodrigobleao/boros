@@ -1,6 +1,6 @@
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { afterEach, describe, expect, it } from "vitest";
-import { COMMIT, checksOf, logAt, RUNS, run } from "../../testing/judging.ts";
+import { COMMIT, checksOf, logAt, RUNS, run, SUITES } from "../../testing/judging.ts";
 import { REPOSITORY, shopWith, stages } from "../../testing/shop.ts";
 
 const stage = stages();
@@ -142,8 +142,11 @@ describe("the checks that GitHub runs on a commit", () => {
         detail: `The check verify at the remote ended as ${conclusion}. https://github.com/${REPOSITORY}/runs/7`,
         ...saidOfCertainty,
       });
-      // GitHub was asked for the checks and for the log, and for nothing else.
-      expect(opened.github.asked()).toEqual([`GET ${RUNS}`, `GET /repos/${REPOSITORY}/actions/jobs/7/logs`]);
+      expect(opened.github.asked()).toEqual([
+        `GET ${SUITES}`,
+        `GET ${RUNS}`,
+        `GET /repos/${REPOSITORY}/actions/jobs/7/logs`,
+      ]);
     },
   );
 
@@ -219,9 +222,9 @@ describe("the checks that GitHub runs on a commit", () => {
       detail: `The check verify at the remote ended as failure. https://github.com/${REPOSITORY}/runs/7\nThe end of what it printed:\n3 tests failed\n`,
     });
     expect(waits).toEqual([15_000, 15_000]);
-    const listing = `GET ${RUNS}`;
+    const listing = [`GET ${SUITES}`, `GET ${RUNS}`];
     const log = `GET /repos/${REPOSITORY}/actions/jobs/7/logs`;
-    expect(opened.github.asked()).toEqual([listing, listing, listing, log, "GET /blob/7"]);
+    expect(opened.github.asked()).toEqual([...listing, ...listing, ...listing, log, "GET /blob/7"]);
   });
 
   it("refuse the work by the one that refused it when others do not end in the time of the project, and name those last, apart from the ones that had time left", async () => {
@@ -240,7 +243,8 @@ describe("the checks that GitHub runs on a commit", () => {
       detail: `The check verify at the remote ended as failure. https://github.com/${REPOSITORY}/runs/7\nThe end of what it printed:\n3 tests failed\n\nThese checks did not end well either: build (stale).\nThese checks did not end in 10 minutes: audit.\nThese checks had not ended: zip.`,
     });
     expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(10 * MS_PER_MINUTE);
-    const logs = opened.github.asked().filter((call) => call !== `GET ${RUNS}`);
+    const listing = [`GET ${SUITES}`, `GET ${RUNS}`];
+    const logs = opened.github.asked().filter((call) => !listing.includes(call));
     expect(logs).toEqual([`GET /repos/${REPOSITORY}/actions/jobs/7/logs`, "GET /blob/7"]);
   });
 

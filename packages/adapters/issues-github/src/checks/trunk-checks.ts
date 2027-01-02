@@ -20,15 +20,15 @@ export type AnsweringChecks = {
 
 const NAME_OF_STANDING_CHECK = new RegExp(`^${STANDS_ON_RUN_WORDS} ([1-9]\\d*)$`);
 
-async function fetchSuitesOfBranch(
+async function fetchSuitesOfCommit(
   reach: Reach,
   repository: string,
   commit: CommitId,
-  branch: string,
+  branch: string | undefined,
 ): Promise<Suite[]> {
   const path = `/repos/${repository}/commits/${commit}/check-suites?per_page=${PAGE_SIZE}`;
   const { check_suites } = SuitesSchema.parse(await call(reach, "GET", path));
-  return check_suites.filter((suite) => suite.head_branch === branch);
+  return check_suites.filter((suite) => branch === undefined || suite.head_branch === branch);
 }
 
 function runsInSuites(runs: readonly Run[], suites: readonly Suite[]): Run[] {
@@ -52,6 +52,10 @@ function placeOfEarlierRun(runs: readonly Run[], repository: string): Place | un
     if (place.success) return place.data;
   }
   return undefined;
+}
+
+function answeringChecksOfCandidate(listed: readonly Run[], suites: readonly Suite[]): AnsweringChecks {
+  return { every: listed, inUnendedRun: runInUnendedSuite(listed, suites) };
 }
 
 function answeringChecksOfTrunk(
@@ -83,11 +87,10 @@ export async function fetchAnsweringChecks({
   waitedMs,
   trunkBranch,
 }: QuestionOfListing): Promise<AnsweringChecks> {
-  if (trunkBranch === undefined)
-    return { every: await fetchEveryRunOfCommit(reach, asked.repository, commit) };
   // why: the last checks of a run that ends between the two calls would be missed; held by "is refused by a check that was listed while boros asked whether the run had ended"
-  const suites = await fetchSuitesOfBranch(reach, asked.repository, commit, trunkBranch);
+  const suites = await fetchSuitesOfCommit(reach, asked.repository, commit, trunkBranch);
   const listed = await fetchEveryRunOfCommit(reach, asked.repository, commit);
+  if (trunkBranch === undefined) return answeringChecksOfCandidate(listed, suites);
   const ofTrunk = answeringChecksOfTrunk(listed, suites, asked.repository);
   return ofTrunk ?? { every: isPastTimeToListChecks(waitedMs, asked) ? listed : [] };
 }

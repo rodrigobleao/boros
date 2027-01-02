@@ -11,6 +11,7 @@ import {
   RUNS,
   rerunOf,
   run,
+  SUITES,
 } from "../../testing/judging.ts";
 import { checkIn, TRUNK_SUITE, trunkChecksOf, trunkRun } from "../../testing/judging-trunk.ts";
 import { REPOSITORY, type Stage, stages } from "../../testing/shop.ts";
@@ -132,8 +133,10 @@ describe("a check that refused the work, and whose log could not be had", () => 
       });
     expect(changed()).toEqual([]);
     expect(github.asked()).toEqual([
+      `GET ${SUITES}`,
       `GET ${RUNS}`,
       `GET ${LOGS(5)}`,
+      `GET ${SUITES}`,
       `GET ${RUNS}`,
       `GET ${LOGS(5)}`,
       "GET /blob/5",

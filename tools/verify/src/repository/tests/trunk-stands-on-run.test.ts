@@ -7,6 +7,8 @@ import { jobNamed, jobs, REPOSITORY_ROOT } from "../../testing/verify-workflow.t
 import { pasted } from "../../testing/workflows.ts";
 
 const ADAPTER_CONSTANTS_PATH = "packages/adapters/issues-github/src/constants.ts";
+const OFFER_PATH = "packages/adapters/workspace-git/src/trunk/offer.ts";
+const NAMES_THE_PUSHED_REF = /GITHUB_(?:REF|HEAD_REF|BASE_REF)|github\./;
 
 const TREE = "a".repeat(40);
 const OTHER_TREE = "b".repeat(40);
@@ -75,16 +77,26 @@ function lookForEarlierRun(answer: string, exitCode = 0, tree = TREE) {
   return runScriptOfJob("earlier-run", { TREE: tree }, answer, exitCode);
 }
 
-describe("the jobs of the workflow, on a trunk whose tree may have passed already", () => {
-  it("start with one that is for the trunk alone, waits for nothing, and is given the tree of the push", () => {
+describe("the jobs of the workflow, on a push whose tree may have passed already", () => {
+  it("start with one that waits for nothing and is given the tree of the push, and no more of it", () => {
     const early = jobNamed("earlier-run");
 
-    expect(early.if).toBe("github.ref == 'refs/heads/main'");
     expect(early.needs).toBeUndefined();
     expect(early.outputs).toEqual({ run: pasted("steps.look.outputs.run") });
     expect(early.steps).toHaveLength(1);
     expect(early.steps[0]?.id).toBe("look");
     expect(early.steps[0]?.env).toEqual({ TREE: pasted("github.event.head_commit.tree_id") });
+    expect(early.steps[0]?.run).not.toMatch(NAMES_THE_PUSHED_REF);
+  });
+
+  it("look for no run on the branch where boros asks about the trunk by itself, which would stand on the old answer", () => {
+    const offer = readFileSync(join(REPOSITORY_ROOT, OFFER_PATH), "utf8");
+
+    expect(offer).toContain('const OFFERED_PREFIX = "boros/checks/";\n');
+    expect(offer).toContain(`const OFFERED_TRUNK_BRANCH = \`\${OFFERED_PREFIX}+trunk\`;\n`);
+    expect(jobNamed("earlier-run").if).toBe(
+      "github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/heads/boros/checks/') && github.ref != 'refs/heads/boros/checks/+trunk')",
+    );
   });
 
   it.each([
@@ -99,11 +111,9 @@ describe("the jobs of the workflow, on a trunk whose tree may have passed alread
     },
   );
 
-  it("scan for a key on every push, and start the mutation shards of a branch, waiting for no other job", () => {
+  it("scan for a key on every push, waiting for no other job", () => {
     expect(jobNamed("key-scan").needs).toBeUndefined();
     expect(jobNamed("key-scan").if).toBeUndefined();
-    expect(jobNamed("mutation-shard").needs).toBeUndefined();
-    expect(jobNamed("mutation-shard").if).toBe("startsWith(github.ref, 'refs/heads/boros/checks/')");
   });
 
   it("are these and no other, so that a new one is said to judge the tree or not", () => {
@@ -119,7 +129,7 @@ describe("the jobs of the workflow, on a trunk whose tree may have passed alread
     ]);
   });
 
-  it("say where the trunk stands in the name of one, with the words that boros reads", () => {
+  it("say where the push stands in the name of one, with the words that boros reads", () => {
     const stands = jobNamed("stands-on-run");
     const constants = readFileSync(join(REPOSITORY_ROOT, ADAPTER_CONSTANTS_PATH), "utf8");
 
@@ -129,12 +139,12 @@ describe("the jobs of the workflow, on a trunk whose tree may have passed alread
     expect(stands.if).toBe("needs.earlier-run.outputs.run != ''");
   });
 
-  it("print the address of the run that the trunk stands on, and pass", () => {
+  it("print the address of the run that the push stands on, and pass", () => {
     expect(jobNamed("stands-on-run").steps).toHaveLength(1);
     expect(jobNamed("stands-on-run").steps[0]?.env).toEqual({ RUN: pasted("needs.earlier-run.outputs.run") });
     expect(runScriptOfJob("stands-on-run", { RUN: "41" })).toMatchObject({
       status: 0,
-      said: "The trunk stands on https://github.test/acme/shop/actions/runs/41, where the tree of this push passed.\n",
+      said: "This push stands on https://github.test/acme/shop/actions/runs/41, where its tree passed.\n",
     });
   });
 });
@@ -144,7 +154,7 @@ describe("the look for an earlier run with the tree of the push", () => {
     expect(lookForEarlierRun(listOfRuns(earlierRun({ id: 40 }, OTHER_TREE), earlierRun()))).toMatchObject({
       status: 0,
       output: "run=41\n",
-      said: "The tree of this push passed in run 41, so the trunk stands on it.\n",
+      said: "The tree of this push passed in run 41, so this push stands on it.\n",
     });
   });
 
@@ -152,7 +162,7 @@ describe("the look for an earlier run with the tree of the push", () => {
     expect(lookForEarlierRun(listOfRuns(earlierRun({}, OTHER_TREE, COMMIT)))).toMatchObject({
       status: 0,
       output: "",
-      said: "None of the newest 100 runs had the tree of this push, so every job runs.\n",
+      said: "None of the newest 100 runs had the tree of this push, so every job of this push runs.\n",
     });
   });
 
@@ -184,21 +194,24 @@ describe("the look for an earlier run with the tree of the push", () => {
     expect(lookForEarlierRun(listOfRuns(earlierRun(told)))).toMatchObject({
       status: 0,
       output: "",
-      said: `No run with the tree of this push is one to stand on, so every job runs:\nrun 41 ${why}\n`,
+      said: `No run with the tree of this push is one to stand on, so every job of this push runs:\nrun 41 ${why}\n`,
     });
   });
 
-  it("says why of each run with that tree, and nothing of the run it is part of", () => {
-    const own = earlierRun({ id: OWN_RUN, head_branch: "main", conclusion: null });
-    const failed = earlierRun({ conclusion: "failure" });
+  it.each(["main", "boros/checks/a-stream"])(
+    "says why of each run with that tree, and nothing of the run of %s it is part of",
+    (branch) => {
+      const own = earlierRun({ id: OWN_RUN, head_branch: branch, status: "in_progress", conclusion: null });
+      const failed = earlierRun({ conclusion: "failure" });
 
-    expect(lookForEarlierRun(listOfRuns(own, failed, earlierRun({ id: 40, conclusion: null }))).said).toBe(
-      "No run with the tree of this push is one to stand on, so every job runs:\nrun 41 ended as failure\nrun 40 has not ended\n",
-    );
-    expect(lookForEarlierRun(listOfRuns(own)).said).toBe(
-      "None of the newest 100 runs had the tree of this push, so every job runs.\n",
-    );
-  });
+      expect(lookForEarlierRun(listOfRuns(own, failed, earlierRun({ id: 40, conclusion: null }))).said).toBe(
+        "No run with the tree of this push is one to stand on, so every job of this push runs:\nrun 41 ended as failure\nrun 40 has not ended\n",
+      );
+      expect(lookForEarlierRun(listOfRuns(own)).said).toBe(
+        "None of the newest 100 runs had the tree of this push, so every job of this push runs.\n",
+      );
+    },
+  );
 
   it.each([
     ["an empty list", listOfRuns()],
@@ -207,7 +220,7 @@ describe("the look for an earlier run with the tree of the push", () => {
     expect(lookForEarlierRun(answer)).toMatchObject({
       status: 0,
       output: "",
-      said: "None of the newest 100 runs had the tree of this push, so every job runs.\n",
+      said: "None of the newest 100 runs had the tree of this push, so every job of this push runs.\n",
     });
   });
 
@@ -223,7 +236,7 @@ describe("the look for an earlier run with the tree of the push", () => {
     expect(lookForEarlierRun(answer)).toMatchObject({
       status: 0,
       output: "",
-      said: "The list of earlier runs that GitHub gave could not be read, so every job runs.\n",
+      said: "The list of earlier runs that GitHub gave could not be read, so every job of this push runs.\n",
     });
   });
 
@@ -231,7 +244,7 @@ describe("the look for an earlier run with the tree of the push", () => {
     expect(lookForEarlierRun(listOfRuns(earlierRun()), 28)).toMatchObject({
       status: 0,
       output: "",
-      said: "GitHub did not give the list of earlier runs, so every job runs.\n",
+      said: "GitHub did not give the list of earlier runs, so every job of this push runs.\n",
     });
   });
 
@@ -240,7 +253,7 @@ describe("the look for an earlier run with the tree of the push", () => {
       status: 0,
       output: "",
       asked: "",
-      said: "The push does not say which tree it brings, so every job runs.\n",
+      said: "The push does not say which tree it brings, so every job of this push runs.\n",
     });
   });
 

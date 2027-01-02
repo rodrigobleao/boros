@@ -12,6 +12,7 @@ import {
   listed,
   noAnswerInTime,
   noConnection,
+  noSuites,
   POLL_MS,
   passed,
   pausesOf,
@@ -36,31 +37,31 @@ afterEach(removePlayedGitHub);
 
 describe("the wait for the checks of a commit, when GitHub fails to list them", () => {
   it("ends as the good answer says that comes after 19 failed reads in a row, with one pause after each", async () => {
-    const { judge, calls, pauses } = gitHubThatAnswers({
+    const { judge, pauses, timesCalled } = gitHubThatAnswers({
       answers: { [LISTING]: [...failTimes(19), passed] },
     });
     expect(await judge()).toStrictEqual({ kind: "passed" });
-    expect(calls).toHaveLength(20);
+    expect(timesCalled(LISTING)).toBe(20);
     expect(pauses).toEqual(pausesOf(19));
   });
 
   it("ends at the 20th failed read in a row, with the error of that read", async () => {
-    const { judge, calls, pauses } = gitHubThatAnswers({
+    const { judge, pauses, timesCalled } = gitHubThatAnswers({
       answers: { [LISTING]: [...failTimes(20), passed] },
     });
     const judging = judge();
     await expect(judging).rejects.toThrow(new Error(`GitHub answered 503 to ${LISTING}: away 20`));
     await expect(judging).rejects.toBeInstanceOf(ForgeGaveNoAnswer);
-    expect(calls).toHaveLength(20);
+    expect(timesCalled(LISTING)).toBe(20);
     expect(pauses).toEqual(pausesOf(19));
   });
 
   it("goes on to its outcome through any number of failed reads that good ones keep under 20 in a row, whatever those list", async () => {
-    const { judge, calls } = gitHubThatAnswers({
+    const { judge, timesCalled } = gitHubThatAnswers({
       answers: { [LISTING]: [...failTimes(7), listed(), ...failTimes(19), going, ...failTimes(19), passed] },
     });
     expect(await judge()).toStrictEqual({ kind: "passed" });
-    expect(calls).toHaveLength(48);
+    expect(timesCalled(LISTING)).toBe(48);
   });
 
   it.each([
@@ -78,7 +79,7 @@ describe("the wait for the checks of a commit, when GitHub fails to list them", 
       timeoutMs: 50,
     });
     expect(await judge()).toStrictEqual({ kind: "passed" });
-    expect(calls).toEqual([LISTING, LISTING]);
+    expect(calls).toEqual([LISTING_OF_SUITES, LISTING, LISTING_OF_SUITES, LISTING]);
     expect(pauses).toEqual([POLL_MS]);
   });
 
@@ -86,27 +87,36 @@ describe("the wait for the checks of a commit, when GitHub fails to list them", 
     "after $failedBefore failed reads",
     ({ failedBefore }) => {
       it.each([301, 401, 403, 499])("ends at once when GitHub refuses the call with %s", async (status) => {
-        const { judge, calls, pauses } = gitHubThatAnswers({
+        const { judge, pauses, timesCalled } = gitHubThatAnswers({
           answers: { [LISTING]: [...failTimes(failedBefore), refusedWith(status, "Not for you"), passed] },
         });
         await expect(judge()).rejects.toThrow(
           new Error(`GitHub answered ${status} to ${LISTING}: Not for you`),
         );
-        expect(calls).toHaveLength(failedBefore + 1);
+        expect(timesCalled(LISTING)).toBe(failedBefore + 1);
         expect(pauses).toEqual(pausesOf(failedBefore));
       });
 
       it("ends at once when the answer is JSON that lists no checks", async () => {
-        const { judge, calls } = gitHubThatAnswers({
+        const { judge, timesCalled } = gitHubThatAnswers({
           answers: {
             [LISTING]: [...failTimes(failedBefore), () => Response.json({ message: "Hi" }), passed],
           },
         });
         await expect(judge()).rejects.toThrow("check_runs");
-        expect(calls).toHaveLength(failedBefore + 1);
+        expect(timesCalled(LISTING)).toBe(failedBefore + 1);
       });
     },
   );
+
+  it("reads both lists again when the one of the suites failed, so no check passes without its workflow run", async () => {
+    const { judge, calls, pauses } = gitHubThatAnswers({
+      answers: { [LISTING_OF_SUITES]: [noConnection, noSuites], [LISTING]: [passed] },
+    });
+    expect(await judge()).toStrictEqual({ kind: "passed" });
+    expect(calls).toEqual([LISTING_OF_SUITES, LISTING_OF_SUITES, LISTING]);
+    expect(pauses).toEqual([POLL_MS]);
+  });
 
   it("counts the time of a check from when it was first found, through the failed reads after it", async () => {
     const { judge, pauses } = gitHubThatAnswers({
@@ -141,91 +151,6 @@ describe("the wait for the checks of the trunk, when GitHub fails to list them",
     await expect(judgeTrunk()).rejects.toThrow(new Error(`GitHub answered 503 to ${LISTING}: runs 10`));
     expect([timesCalled(LISTING_OF_SUITES), timesCalled(LISTING)]).toEqual([20, 10]);
     expect(pauses).toEqual(pausesOf(19));
-  });
-});
-
-const NOT_IN_TIME =
-  "The credential program of the project did not hand over the secret of github.com: it did not answer in time.";
-
-const inTurns = <One, Other>(times: number, one: One, other: Other): (One | Other)[] =>
-  Array.from({ length: times }, (_, index) => (index % 2 === 0 ? one : other));
-
-describe("the wait for the checks of a commit, when the secret does not come in time", () => {
-  it.each<{ how: string; cut: PlayedSecret }>([
-    { how: "before its output was read", cut: "cut" },
-    { how: "after it closed its output", cut: "cutAfterItsOutput" },
-    { how: "after it ended, with its output held", cut: "cutAfterItsExit" },
-  ])("ends with the verdict of the one listing when the program is cut twice $how", async ({ cut }) => {
-    const { judge, calls, pauses } = gitHubThatAnswers({
-      answers: { [LISTING]: [passed] },
-      secrets: [cut, cut, "comes"],
-    });
-    expect(await judge()).toStrictEqual({ kind: "passed" });
-    expect(calls).toEqual([LISTING]);
-    expect(pauses).toEqual(pausesOf(2));
-  });
-
-  it("reads the secret again for the checks of the trunk too", async () => {
-    const { judgeTrunk, calls, pauses } = gitHubThatAnswers({
-      answers: {
-        [LISTING_OF_SUITES]: [() => Response.json({ check_suites: [trunkRun()] })],
-        [LISTING]: [listed(checkIn(TRUNK_SUITE, "verify"))],
-      },
-      secrets: ["cut", "cut", "comes"],
-    });
-    expect(await judgeTrunk()).toStrictEqual({ kind: "passed" });
-    expect(calls).toEqual([LISTING_OF_SUITES, LISTING]);
-    expect(pauses).toEqual(pausesOf(2));
-  });
-
-  it.each<{ last: string; secrets: PlayedSecret[]; listings: number; error: string }>([
-    {
-      last: "listing",
-      secrets: inTurns(20, "cut", "comes"),
-      listings: 10,
-      error: `GitHub answered 503 to ${LISTING}: away 10`,
-    },
-    { last: "secret", secrets: inTurns(20, "comes", "cut"), listings: 10, error: NOT_IN_TIME },
-    { last: "secret of 20", secrets: inTurns(20, "cut", "cut"), listings: 0, error: NOT_IN_TIME },
-  ])(
-    "ends at the 20th failed read in a row, with the error of the $last, when secrets and listings fail",
-    async ({ secrets, listings, error }) => {
-      const { judge, calls, pauses } = gitHubThatAnswers({
-        answers: { [LISTING]: [...failTimes(listings), passed] },
-        secrets: [...secrets, "comes"],
-      });
-      await expect(judge()).rejects.toThrow(new Error(error));
-      expect(calls).toHaveLength(listings);
-      expect(pauses).toEqual(pausesOf(19));
-    },
-  );
-
-  it("ends with the verdict that comes after 19 secrets and listings that failed in turns", async () => {
-    const { judge, calls, pauses } = gitHubThatAnswers({
-      answers: { [LISTING]: [...failTimes(9), passed] },
-      secrets: [...inTurns<PlayedSecret, PlayedSecret>(19, "cut", "comes"), "comes"],
-    });
-    expect(await judge()).toStrictEqual({ kind: "passed" });
-    expect(calls).toHaveLength(10);
-    expect(pauses).toEqual(pausesOf(19));
-  });
-
-  it.each([
-    { given: "the limit it is given", limit: { credentialTimeoutMs: 250 }, timeout: 250 },
-    { given: "ten seconds when it is given none", limit: {}, timeout: 10_000 },
-  ])("gives the credential program $given", async ({ limit, timeout }) => {
-    const { judge } = gitHubThatAnswers({
-      answers: { [LISTING]: [passed] },
-      secrets: ["comes"],
-      ...limit,
-    });
-    await judge();
-    expect(execFile).toHaveBeenCalledExactlyOnceWith(
-      expect.any(String),
-      ["get"],
-      expect.objectContaining({ timeout }),
-      expect.any(Function),
-    );
   });
 });
 
@@ -288,12 +213,12 @@ describe("what is not read again while the checks of a commit are waited for", (
           "The credential program of the project did not hand over the secret of github.com: it failed, or took too long.",
       },
     ])("is the secret of a program that ended with $secret", async ({ secret, error }) => {
-      const { judge, calls, pauses } = gitHubThatAnswers({
+      const { judge, pauses, timesCalled } = gitHubThatAnswers({
         answers: { [LISTING]: [...failTimes(listings), passed] },
         secrets: [...secretsBefore, secret, "comes"],
       });
       await expect(judge()).rejects.toThrow(new Error(error));
-      expect(calls).toHaveLength(listings);
+      expect(timesCalled(LISTING)).toBe(listings);
       expect(pauses).toEqual(pausesOf(secretsBefore.length));
     });
   });

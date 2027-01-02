@@ -1,15 +1,5 @@
 name: verify
 
-# It runs on the trunk, and on what boros offers of a stream before the stream may enter the trunk:
-# boros waits for the checks of that commit and takes them for gates, so that the machine it works on
-# is free for the next stream. A pull request starts nothing: boros opens one only from a branch under
-# `boros/checks/`, and the push of that branch already starts this workflow on the same commit.
-#
-# A push to the trunk whose tree already passed on a branch under `boros/checks/` stands on that run: the
-# job `earlier-run` looks for it by the tree, the jobs that judge the tree do not run, and a job named
-# `stands on run` and the number of that run passes in their place. boros reads that name, as
-# STANDS_ON_RUN_WORDS of the GitHub adapter declares it: the two change together. Every doubt counts as a
-# tree that was not checked, and everything runs then. `key-scan` reads commits, and runs on every push.
 on:
   push:
     branches: [main, "boros/checks/**"]
@@ -35,13 +25,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Looks, on the trunk, for a run of this workflow that a push to a branch under `boros/checks/` started,
-  # that passed as a whole, and whose head commit has the very tree of this push. The commits are never
-  # compared: the same files may enter as another commit. It is given no token, since the list of runs of
-  # a public repository is read without one. It never fails, which would read as a red trunk: it says in
-  # its log why no run was found, and everything runs.
   earlier-run:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/heads/boros/checks/') && github.ref != 'refs/heads/boros/checks/+trunk')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -52,14 +37,14 @@ jobs:
           TREE: ${{ github.event.head_commit.tree_id }}
         run: |
           if ! [[ "$TREE" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "The push does not say which tree it brings, so every job runs."
+            echo "The push does not say which tree it brings, so every job of this push runs."
             exit 0
           fi
           list="$RUNNER_TEMP/earlier-runs.json"
           if ! curl --silent --show-error --fail --max-time 20 \
             --header "Accept: application/vnd.github+json" --header "X-GitHub-Api-Version: 2022-11-28" \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?per_page=100" > "$list"; then
-            echo "GitHub did not give the list of earlier runs, so every job runs."
+            echo "GitHub did not give the list of earlier runs, so every job of this push runs."
             exit 0
           fi
           if ! alike=$(jq --exit-status --raw-output --arg tree "$TREE" --arg own "$GITHUB_RUN_ID" '
@@ -74,17 +59,17 @@ jobs:
             | if type == "array" then . else error("it holds no list of runs") end
             | map(select(.head_commit.tree_id == $tree and (.id | tostring) != $own) | "\(.id) \(how)")
             | join("\n")' "$list"); then
-            echo "The list of earlier runs that GitHub gave could not be read, so every job runs."
+            echo "The list of earlier runs that GitHub gave could not be read, so every job of this push runs."
             exit 0
           fi
           run=$(printf '%s\n' "$alike" | sed -n 's/^\([1-9][0-9]*\) passed$/\1/p' | head -n 1)
           if [ -n "$run" ]; then
-            echo "The tree of this push passed in run $run, so the trunk stands on it."
+            echo "The tree of this push passed in run $run, so this push stands on it."
             echo "run=$run" >> "$GITHUB_OUTPUT"
           elif [ -z "$alike" ]; then
-            echo "None of the newest 100 runs had the tree of this push, so every job runs."
+            echo "None of the newest 100 runs had the tree of this push, so every job of this push runs."
           else
-            echo "No run with the tree of this push is one to stand on, so every job runs:"
+            echo "No run with the tree of this push is one to stand on, so every job of this push runs:"
             printf '%s\n' "$alike" | sed 's/^/run /'
           fi
 
@@ -97,12 +82,8 @@ jobs:
     steps:
       - env:
           RUN: ${{ needs.earlier-run.outputs.run }}
-        run: echo "The trunk stands on $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN, where the tree of this push passed."
+        run: echo "This push stands on $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN, where its tree passed."
 
-  # Lint, the types and the rules of the repository say the same whenever they are asked about the same
-  # tree, so they run in a job of their own. The tests, which may fail now and then, are in the next job.
-  # On a branch `earlier-run` is skipped, and GitHub skips with it a job that needs it, unless the job's
-  # condition says otherwise: `!cancelled()` does, here and in the other jobs that judge the tree.
   static:
     needs: earlier-run
     if: ${{ !cancelled() && needs.earlier-run.outputs.run == '' && (!startsWith(github.ref, 'refs/heads/boros/checks/') || startsWith(github.ref, 'refs/heads/boros/checks/hand-')) }}
@@ -167,14 +148,6 @@ jobs:
       # named, and the whole check is not asked again.
       - run: pnpm test --retry=1 --config vitest.forge.config.ts --shard=${{ matrix.part }}/2
 
-  # Looks for a key in the commits that a push brings, with a published scanner: work pushed by hand
-  # never passes through boros, which looks for one itself before it offers a stream. Go checks the
-  # scanner it builds against the public log of the checksums of modules, so that version is the same
-  # code on every run. Only `.github/gitleaks.toml` lets a finding through, by its value and its file:
-  # a comment in a file does not, and neither does a list of findings to ignore.
-  # It has no condition: an equal tree says nothing of a key that one commit added and the next took out.
-  # It and the shards of the mutation gate wait for no other job: boros reads the checks listed so far, and
-  # a list with only a skipped job would pass a candidate that nothing judged.
   key-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -285,7 +258,8 @@ jobs:
   # its verdict rests on changed. All shards have to count with the same kept verdicts, so a run has one set
   # of them too, decided before the count in the same way: the artifact `mutation-noticed-at-start`.
   mutation-shard:
-    if: startsWith(github.ref, 'refs/heads/boros/checks/')
+    needs: earlier-run
+    if: ${{ !cancelled() && needs.earlier-run.outputs.run == '' && startsWith(github.ref, 'refs/heads/boros/checks/') }}
     name: mutation shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -632,8 +606,8 @@ jobs:
   # not charge the stream, and reads the shard that the forge ended for itself. Before it judges, it saves
   # for the next round of the branch the verdicts that the run started with and those that its shards kept.
   mutation:
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/heads/boros/checks/') }}
-    needs: mutation-shard
+    needs: [earlier-run, mutation-shard]
+    if: ${{ !cancelled() && needs.earlier-run.outputs.run == '' && startsWith(github.ref, 'refs/heads/boros/checks/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

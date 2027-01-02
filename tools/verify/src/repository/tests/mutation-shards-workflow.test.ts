@@ -4,8 +4,6 @@ import { MIN_SHARDS_NEEDED as MIN_SHARDS_NEEDED_OF_THE_TOOL } from "@boros/mutat
 import { describe, expect, it } from "vitest";
 import {
   MIN_SHARDS_NEEDED,
-  MUTATION_SHARDS,
-  SHARD_NUMBERS,
   STEP_OF_THE_ROUND,
   STEP_THAT_COUNTS,
   STEP_THAT_KEEPS_THE_ANSWER,
@@ -21,10 +19,9 @@ import {
   STEPS_THAT_LOOK_FOR_PARTS,
 } from "../../testing/mutation-shards.ts";
 import { jobNamed, jobs, REPOSITORY_ROOT, type StepOfVerifyWorkflow } from "../../testing/verify-workflow.ts";
-import { doesJobRunForPush, jobsRunForPush } from "../../testing/workflow-conditions.ts";
+import { doesJobRunForPush } from "../../testing/workflow-conditions.ts";
 import { CHECKOUT, pasted } from "../../testing/workflows.ts";
 
-const BRANCH_OF_A_STREAM = { ref: "refs/heads/boros/checks/a-stream" };
 const CALL_OF_THE_TOOL = "pnpm mutation --since origin/main --most 3000";
 const PULL_OF_THE_TEST_IMAGE = "docker pull busybox";
 
@@ -35,41 +32,6 @@ const [FOLLOW] = STEPS_THAT_FOLLOW_THE_DECISION;
 function scriptThatPullsTestImage(steps: readonly StepOfVerifyWorkflow[]): string | undefined {
   return steps.find(({ run }) => run?.includes(PULL_OF_THE_TEST_IMAGE))?.run;
 }
-
-describe("the checks that are listed for the branch of a stream", () => {
-  it("hold all 16 shards from the start, since no job is waited for", () => {
-    const shards = jobNamed("mutation-shard");
-
-    expect(shards.needs).toBeUndefined();
-    expect(doesJobRunForPush("mutation-shard", BRANCH_OF_A_STREAM)).toBe(true);
-    expect(MUTATION_SHARDS).toBe(16);
-    expect(shards.strategy?.matrix).toEqual({ shard: SHARD_NUMBERS });
-  });
-
-  it("wait for another that runs there only in the job mutation, which waits for the shards", () => {
-    const running = jobsRunForPush(BRANCH_OF_A_STREAM);
-    const waiting = running
-      .map((key) => ({ key, needs: [jobNamed(key).needs ?? []].flat() }))
-      .filter(({ needs }) => needs.some((needed) => running.includes(String(needed))));
-
-    expect(waiting).toEqual([{ key: "mutation", needs: ["mutation-shard"] }]);
-  });
-
-  it("keep the names that boros and the project files know", () => {
-    const names = Object.fromEntries(Object.entries(jobs).map(([key, job]) => [key, job.name ?? key]));
-
-    expect(names).toEqual({
-      "earlier-run": "earlier-run",
-      "stands-on-run": `stands on run ${pasted("needs.earlier-run.outputs.run")}`,
-      static: "static",
-      verify: `verify part ${pasted("matrix.part")}`,
-      "key-scan": "key-scan",
-      "pattern-scan": "pattern-scan",
-      "mutation-shard": `mutation shard ${pasted("matrix.shard")}`,
-      mutation: "mutation",
-    });
-  });
-});
 
 describe("the steps of a shard of the mutation gate", () => {
   it("count before the full install and the image, with only what the tool itself needs installed", () => {

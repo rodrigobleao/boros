@@ -69,12 +69,14 @@ describe("the parts of the job verify", () => {
   });
 });
 
-describe("the skip of the tests on a trunk whose tree already passed", () => {
-  it("covers both parts, which run on a trunk that nobody checked and on the branch of a stream", () => {
-    expect(doesJobRunForPush("verify", { ref: TRUNK, runFoundForTree: "41" })).toBe(false);
-    expect(doesJobRunForPush("verify", { ref: TRUNK })).toBe(true);
-    expect(doesJobRunForPush("verify", { ref: BRANCH_OF_A_STREAM })).toBe(true);
-  });
+describe("the skip of the tests on a push whose tree already passed", () => {
+  it.each([TRUNK, BRANCH_OF_A_STREAM])(
+    "covers both parts on %s, which run there when no earlier run had the tree",
+    (ref) => {
+      expect(doesJobRunForPush("verify", { ref, runFoundForTree: "41" })).toBe(false);
+      expect(doesJobRunForPush("verify", { ref })).toBe(true);
+    },
+  );
 
   it("does not depend on the part", () => {
     expect(verify.if).toBeDefined();

@@ -5,24 +5,20 @@ import { doesJobRunForPush, jobsRunForPush } from "../../testing/workflow-condit
 const TRUNK = "refs/heads/main";
 const BRANCH_OF_A_STREAM = "refs/heads/boros/checks/a-stream";
 const BRANCH_OF_WORK_BY_HAND = "refs/heads/boros/checks/hand-a-fix";
+const BRANCH_OF_THE_TRUNK_BY_ITSELF = "refs/heads/boros/checks/+trunk";
 
 describe("the job static of the workflow, which asks what the gates of this machine ask", () => {
   it("does not run for a branch that boros pushes for a stream, whose gates answered here", () => {
     expect(doesJobRunForPush("static", { ref: BRANCH_OF_A_STREAM })).toBe(false);
   });
 
-  it("runs for a push made by hand to the trunk, when no earlier run had its tree", () => {
-    expect(doesJobRunForPush("static", { ref: TRUNK })).toBe(true);
-  });
-
-  it("runs for a branch of work by hand, where the job that looks for an earlier run is skipped", () => {
-    expect(doesJobRunForPush("earlier-run", { ref: BRANCH_OF_WORK_BY_HAND })).toBe(false);
-    expect(doesJobRunForPush("static", { ref: BRANCH_OF_WORK_BY_HAND })).toBe(true);
-  });
-
-  it("does not run on a trunk that stands on an earlier run, which it waits to be told of", () => {
+  it.each([
+    ["a push made by hand to the trunk", TRUNK],
+    ["a branch of work by hand", BRANCH_OF_WORK_BY_HAND],
+  ])("runs for %s, unless it is told of an earlier run with the same tree", (_, ref) => {
     expect(jobNamed("static").needs).toBe("earlier-run");
-    expect(doesJobRunForPush("static", { ref: TRUNK, runFoundForTree: "41" })).toBe(false);
+    expect(doesJobRunForPush("static", { ref })).toBe(true);
+    expect(doesJobRunForPush("static", { ref, runFoundForTree: "41" })).toBe(false);
   });
 
   it.each(["refs/pull/7/merge", "refs/heads/a-branch", "refs/heads/boros/checks-of-mine", "refs/tags/a-tag"])(
@@ -43,28 +39,30 @@ describe("the job static of the workflow, which asks what the gates of this mach
   });
 });
 
-describe("the jobs of the workflow that run beside static", () => {
-  const forEveryBranchOfChecks = ["key-scan", "mutation", "mutation-shard", "pattern-scan", "verify"];
+describe("the jobs of the workflow that run for a push", () => {
+  const ofAStream = ["earlier-run", "key-scan", "mutation", "mutation-shard", "pattern-scan", "verify"];
+  const ofWorkByHand = [...ofAStream, "static"].sort();
+  const ofTheTrunkByItself = ["key-scan", "mutation", "mutation-shard", "pattern-scan", "verify"];
+  const ofTheTrunk = ["earlier-run", "key-scan", "pattern-scan", "static", "verify"];
+  const whereTheTreePassed = ["earlier-run", "key-scan", "stands-on-run"];
 
-  it("are the same for a stream as for work by hand", () => {
-    expect(jobsRunForPush({ ref: BRANCH_OF_A_STREAM })).toEqual(forEveryBranchOfChecks);
-    expect(jobsRunForPush({ ref: BRANCH_OF_WORK_BY_HAND })).toEqual(
-      [...forEveryBranchOfChecks, "static"].sort(),
+  it.each([
+    ["the branch of a stream", BRANCH_OF_A_STREAM, ofAStream],
+    ["a branch of work by hand", BRANCH_OF_WORK_BY_HAND, ofWorkByHand],
+    ["the trunk", TRUNK, ofTheTrunk],
+  ])(
+    "to %s are all that judge it when no earlier run had its tree or the look for one failed, and none when one had",
+    (_, ref, whenNoRunWasFound) => {
+      expect(jobsRunForPush({ ref })).toEqual(whenNoRunWasFound);
+      expect(jobsRunForPush({ ref, hasLookFailed: true })).toEqual(whenNoRunWasFound);
+      expect(jobsRunForPush({ ref, runFoundForTree: "41" })).toEqual(whereTheTreePassed);
+    },
+  );
+
+  it("to the branch where the trunk is asked about by itself always judge it, since no look is made there", () => {
+    expect(jobsRunForPush({ ref: BRANCH_OF_THE_TRUNK_BY_ITSELF })).toEqual(ofTheTrunkByItself);
+    expect(jobsRunForPush({ ref: BRANCH_OF_THE_TRUNK_BY_ITSELF, runFoundForTree: "41" })).toEqual(
+      ofTheTrunkByItself,
     );
-  });
-
-  it("are all that judge the tree on a trunk that nobody checked, and none of them on one that stands on a run", () => {
-    expect(jobsRunForPush({ ref: TRUNK })).toEqual([
-      "earlier-run",
-      "key-scan",
-      "pattern-scan",
-      "static",
-      "verify",
-    ]);
-    expect(jobsRunForPush({ ref: TRUNK, runFoundForTree: "41" })).toEqual([
-      "earlier-run",
-      "key-scan",
-      "stands-on-run",
-    ]);
   });
 });

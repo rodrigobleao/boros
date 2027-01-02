@@ -9,6 +9,7 @@ import {
   RUNS,
   rerunOf,
   run,
+  SUITES,
 } from "../../testing/judging.ts";
 import { REPOSITORY, stages } from "../../testing/shop.ts";
 
@@ -150,7 +151,7 @@ describe("the annotations of a check", () => {
         `The check verify at the remote ended as cancelled. ${SEEN(7)}\nThe end of what it printed:\n${log}`,
       ),
     );
-    expect(opened.github.asked()).toEqual([`GET ${RUNS}`, `GET ${LOGS(7)}`, "GET /blob/7"]);
+    expect(opened.github.asked()).toEqual([`GET ${SUITES}`, `GET ${RUNS}`, `GET ${LOGS(7)}`, "GET /blob/7"]);
   });
 
   it.each(["timed_out", "failure"])("are not asked for when it ended as %s", async (conclusion) => {
@@ -165,7 +166,7 @@ describe("the annotations of a check", () => {
       kind: "failed",
       detail: `The check verify at the remote ended as ${conclusion}. ${SEEN(7)}`,
     });
-    expect(opened.github.asked()).toEqual([`GET ${RUNS}`, `GET ${LOGS(7)}`]);
+    expect(opened.github.asked()).toEqual([`GET ${SUITES}`, `GET ${RUNS}`, `GET ${LOGS(7)}`]);
   });
 
   it("are not asked for while another check still runs", async () => {
@@ -182,7 +183,9 @@ describe("the annotations of a check", () => {
 
     expect(await checks.judge(project, COMMIT)).toMatchObject({ kind: "failed", gate: "verify" });
     expect(opened.github.asked()).toEqual([
+      `GET ${SUITES}`,
       `GET ${RUNS}`,
+      `GET ${SUITES}`,
       `GET ${RUNS}`,
       `GET ${LOGS(7)}`,
       `GET ${annotationsPathOf(7)}`,

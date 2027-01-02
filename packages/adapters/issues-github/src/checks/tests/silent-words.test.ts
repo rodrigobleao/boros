@@ -1,7 +1,7 @@
 import { ForgeGaveNoAnswer } from "@boros/application";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { annotationsPathOf, type Run, run, startedAfter } from "../../testing/judging.ts";
-import { SUITES, trunkRun } from "../../testing/judging-trunk.ts";
+import { annotationsPathOf, type Run, run, SUITES, startedAfter } from "../../testing/judging.ts";
+import { trunkRun } from "../../testing/judging-trunk.ts";
 import {
   cutInItsBody,
   gitHubThatAnswers,

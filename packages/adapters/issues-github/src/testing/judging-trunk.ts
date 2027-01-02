@@ -1,8 +1,6 @@
 import type { FakeAnswer } from "./fake-github.ts";
-import { COMMIT, checksOf, RUNS, type Run, run, type Said } from "./judging.ts";
-import { REPOSITORY, type Stage } from "./shop.ts";
-
-export const SUITES = `/repos/${REPOSITORY}/commits/${COMMIT}/check-suites?per_page=100`;
+import { checksOf, RUNS, type Run, run, type Said, SUITES } from "./judging.ts";
+import type { Stage } from "./shop.ts";
 
 export type ListedSuite = {
   readonly id: number;

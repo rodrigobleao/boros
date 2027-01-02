@@ -1,11 +1,10 @@
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { afterEach, describe, expect, it } from "vitest";
-import { COMMIT, logAt, RUNS, rerunOf } from "../../testing/judging.ts";
+import { COMMIT, logAt, RUNS, rerunOf, SUITES } from "../../testing/judging.ts";
 import {
   BRANCH_SUITE,
   branchRun,
   checkIn,
-  SUITES,
   TRUNK_SUITE,
   trunkChecksOf,
   trunkRun,
@@ -106,14 +105,14 @@ describe("the trunk, which GitHub checks on a push of its own", () => {
     );
   });
 
-  it("is asked of the checks and of their runs, and a candidate of the checks alone", async () => {
+  it("is asked of the runs and then of their checks, once each, and so is a candidate", async () => {
     const opened = await stage.open();
     const { checks, project } = trunkChecksOf(opened, [{ suites: [trunkRun()], runs: [lookup, standing] }]);
 
     expect(await checks.judge(project, COMMIT)).toStrictEqual({ kind: "passed" });
-    expect(opened.github.asked()).toEqual([`GET ${RUNS}`]);
+    expect(opened.github.asked()).toEqual([`GET ${SUITES}`, `GET ${RUNS}`]);
     expect(await checks.judgeTrunk(project, COMMIT)).toStrictEqual(STOOD);
-    expect(opened.github.asked().slice(1)).toEqual([`GET ${SUITES}`, `GET ${RUNS}`]);
+    expect(opened.github.asked().slice(2)).toEqual([`GET ${SUITES}`, `GET ${RUNS}`]);
   });
 });
 

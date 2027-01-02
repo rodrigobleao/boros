@@ -7,6 +7,7 @@
     "packages/adapters/issues-github/src/issues/tests/announce.test.ts",
     "packages/adapters/issues-github/src/issues/tests/autonomy-label.test.ts",
     "packages/adapters/issues-github/src/checks/tests/checks-annotations.test.ts",
+    "packages/adapters/issues-github/src/checks/tests/checks-candidate.test.ts",
     "packages/adapters/issues-github/src/checks/tests/checks-certain.test.ts",
     "packages/adapters/issues-github/src/checks/tests/checks-contract.test.ts",
     "packages/adapters/issues-github/src/checks/tests/checks-could-not-tell.test.ts",

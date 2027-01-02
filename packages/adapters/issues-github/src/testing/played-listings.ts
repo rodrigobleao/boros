@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { vi } from "vitest";
 import { GitHubChecks } from "../checks/checks.ts";
 import { credentialProgram } from "./credentials.ts";
-import { COMMIT, JUDGEMENT_BEGAN_MS, RUNS, type Run, rerunOf, run } from "./judging.ts";
-import { SUITES } from "./judging-trunk.ts";
+import { COMMIT, JUDGEMENT_BEGAN_MS, RUNS, type Run, rerunOf, run, SUITES } from "./judging.ts";
 import { API } from "./log-reading.ts";
 import { type PlayedSecret, playNextSecrets } from "./played-secrets.ts";
 import { REPOSITORY, shopWith } from "./shop.ts";
@@ -51,6 +50,7 @@ export const cutInItsBody: Respond = () => {
   return new Response(body);
 };
 
+export const noSuites: Respond = () => Response.json({ check_suites: [] });
 export const passed = listed(run("verify", "completed", "success"));
 export const going = listed(run("verify", "in_progress"));
 
@@ -79,7 +79,7 @@ export function gitHubThatAnswers({
     const call = `${init.method ?? "GET"} ${String(address).slice(API.length)}`;
     const before = calls.filter((each) => each === call).length;
     calls.push(call);
-    const respond = answers[call]?.[before];
+    const respond = answers[call]?.[before] ?? (call === LISTING_OF_SUITES ? noSuites : undefined);
     return respond ? respond(init.signal) : Response.json({ message: "Not Found" }, { status: 404 });
   });
   const folder = mkdtempSync(join(tmpdir(), "boros-failed-listings-"));

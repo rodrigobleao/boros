@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { jobNamed, jobs, type StepOfVerifyWorkflow } from "./verify-workflow.ts";
 
-export type PushedRef = Readonly<{ ref: string; runFoundForTree?: string }>;
+export type PushedRef = Readonly<{ ref: string; runFoundForTree?: string; hasLookFailed?: boolean }>;
 
 export type StateBeforeStep = Readonly<{
   variables: Readonly<Record<string, string>>;
@@ -16,7 +16,7 @@ type ConditionReading = Readonly<{
 }>;
 
 const JOB_THAT_LOOKS_FOR_A_RUN = "earlier-run";
-const NeededJobSchema = z.string().optional();
+const NeededJobsSchema = z.union([z.string().transform((name) => [name]), z.array(z.string())]).default([]);
 const WRAPPED = /^\$\{\{(.*)\}\}$/s;
 const TOKENS = /'[^']*'|&&|\|\||[!=]=|[!(),]|[\w.-]+/g;
 const SPACES = /\s+/g;
@@ -92,12 +92,18 @@ function doesConditionHold(written: string, valueOfName: ConditionReading["value
   return Boolean(answer);
 }
 
+function doesJobPassForPush(key: string, push: PushedRef): boolean {
+  const isLookThatFailed = key === JOB_THAT_LOOKS_FOR_A_RUN && push.hasLookFailed === true;
+  return !isLookThatFailed && doesJobRunForPush(key, push);
+}
+
 export function doesJobRunForPush(key: string, push: PushedRef): boolean {
   const { if: written, needs } = jobNamed(key);
-  const needed = NeededJobSchema.parse(needs);
-  const didNeededJobRun = needed === undefined || doesJobRunForPush(needed, push);
-  if (written === undefined) return didNeededJobRun;
-  const isToldOfRun = needed === JOB_THAT_LOOKS_FOR_A_RUN && didNeededJobRun;
+  const needed = NeededJobsSchema.parse(needs);
+  const didNeededJobsPass = needed.every((name) => doesJobPassForPush(name, push));
+  if (written === undefined) return didNeededJobsPass;
+  const isToldOfRun =
+    needed.includes(JOB_THAT_LOOKS_FOR_A_RUN) && doesJobPassForPush(JOB_THAT_LOOKS_FOR_A_RUN, push);
   const valueOfName = (name: string, given: readonly Value[]) => {
     if (name === "github.ref") return push.ref;
     if (name === "cancelled") return false;
@@ -106,7 +112,7 @@ export function doesJobRunForPush(key: string, push: PushedRef): boolean {
       return isToldOfRun ? (push.runFoundForTree ?? "") : "";
     throw new Error(`These tests do not know what ${name} is in a condition.`);
   };
-  return doesConditionHold(written, valueOfName) && (didNeededJobRun || STATUS_FUNCTION.test(written));
+  return doesConditionHold(written, valueOfName) && (didNeededJobsPass || STATUS_FUNCTION.test(written));
 }
 
 export function doesStepRun({ if: written = "" }: StepOfVerifyWorkflow, state: StateBeforeStep): boolean {

@@ -11,6 +11,7 @@ import {
   type Run,
   rerunOf,
   run,
+  SUITES,
   startedAfter,
 } from "../../testing/judging.ts";
 import { checkIn, TRUNK_SUITE, trunkChecksOf, trunkRun } from "../../testing/judging-trunk.ts";
@@ -122,7 +123,7 @@ describe("a check that GitHub never starts", () => {
     expect(minutesWaited(waits)).toBe(5);
     await expect(checks.judge(project, COMMIT)).rejects.toThrow(unjudged);
     expect(minutesWaited(waits)).toBe(10);
-    expect(new Set(opened.github.asked())).toEqual(new Set([`GET ${RUNS}`]));
+    expect(new Set(opened.github.asked())).toEqual(new Set([`GET ${SUITES}`, `GET ${RUNS}`]));
   });
 
   it("is counted from the first look that found it listed", async () => {

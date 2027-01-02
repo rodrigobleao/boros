@@ -1,6 +1,15 @@
 import { MS_PER_MINUTE } from "@boros/kernel";
 import { afterEach, describe, expect, it } from "vitest";
-import { annotationsPathOf, COMMIT, checksOf, logAt, RUNS, rerunOf, run } from "../../testing/judging.ts";
+import {
+  annotationsPathOf,
+  COMMIT,
+  checksOf,
+  logAt,
+  RUNS,
+  rerunOf,
+  run,
+  SUITES,
+} from "../../testing/judging.ts";
 import { REPOSITORY, stages } from "../../testing/shop.ts";
 
 const stage = stages();
@@ -67,7 +76,7 @@ describe("a check that GitHub ended before it judged the work", () => {
       await expect(checks.judge(project, COMMIT)).rejects.toThrow(
         new Error(`${NOT_JUDGED} the check verify ended as ${conclusion}. Times it was run: 1. ${SEEN(7)}`),
       );
-      expect(opened.github.asked()).toEqual([`GET ${RUNS}`, LOGS(7), ...askedAfterItsLog]);
+      expect(opened.github.asked()).toEqual([`GET ${SUITES}`, `GET ${RUNS}`, LOGS(7), ...askedAfterItsLog]);
     },
   );
 
@@ -258,7 +267,7 @@ describe("a check that refused the work, beside one that GitHub ended", () => {
       gate: "verify",
       detail: `The check verify at the remote ended as failure. ${SEEN(7)}\nThe end of what it printed:\n3 tests failed\n\nThese checks did not end well either: audit (cancelled), build (stale).`,
     });
-    expect(opened.github.asked()).toEqual([`GET ${RUNS}`, LOGS(7), "GET /blob/7"]);
+    expect(opened.github.asked()).toEqual([`GET ${SUITES}`, `GET ${RUNS}`, LOGS(7), "GET /blob/7"]);
   });
 
   it("is the one that ran out of time, among the ones that GitHub ended", async () => {

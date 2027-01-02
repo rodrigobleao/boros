@@ -401,14 +401,16 @@ nobody knows what it counted.
 no part. The times in a new part would be others, and so would the split, while the other shards ended with the
 first one. With the parts and the decision as they were, it finds what they found and splits as they did.
 
-**Do not count or make the parts in a job that the shards wait for** when something reads the checks listed so
-far, as boros does. GitHub lists a job that waits for another only once that one ended. Between the two, every
+**Do not count or make the parts in a job that the shards wait for** when something takes the checks listed so
+far for all of them. GitHub lists a job that waits for another only once that one ended. Between the two, every
 check in the list may have passed while no shard is there yet, and a change that nothing judged would be let
-through. With the shards listed from the start there is no such moment. Where nothing reads the list before
-the end, such a job works too, and no shard has to count or to look for the parts.
+through. With the shards listed from the start there is no such moment. Where whoever reads the list also waits
+for the end of the workflow run behind it, as boros does, such a job works too, and no shard has to count or to
+look for the parts.
 
-The workflow of boros does all this, with sixteen shards, in the jobs `mutation-shard` and `mutation` of
-`.github/workflows/verify.yml`.
+The workflow of boros has sixteen shards, in the jobs `mutation-shard` and `mutation` of
+`.github/workflows/verify.yml`, which count and make the parts themselves. They wait for one job, `earlier-run`:
+when it finds a run that passed the same files, neither they nor the job `mutation` run.
 
 **To spare a round what earlier ones noticed**, a pipeline also carries the verdicts that "The verdicts that are kept"
 describes. The workflow of boros does it so:

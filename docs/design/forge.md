@@ -22,10 +22,10 @@ A file named without a folder is of the forge adapter, in `packages/adapters/iss
 
 The line, as the trunk has it.
 
-- It is `The mutation gate could tell nothing about this change.`, declared once for the adapter (`COULD_NOT_TELL_LINE`, `constants.ts:22`) and written once in the workflow, as `COULD_NOT_TELL` (`verify.yml:24`): the two change together or not at all.
+- It is `The mutation gate could tell nothing about this change.`, declared once for the adapter (`COULD_NOT_TELL_LINE`, `constants.ts:22`) and written once in the workflow, as `COULD_NOT_TELL` (`verify.yml:14`): the two change together or not at all.
 - A pull of the image of the tests that the registry still refuses after three tries prints a second line of the kind, `IMAGE_NOT_PULLED_LINE`, read the same way (`#2209`).
 - The mutation step prints it when the tool ends with 2, and still ends with 2.
-- The mutation gate starts 16 shards with the push (`MUTATION_SHARDS`), and none of them waits for another job, since boros reads the checks listed so far.
+- The mutation gate starts 16 shards (`MUTATION_SHARDS`) once the job `earlier-run` ended without a run that passed the same tree, and none of them waits for any other job; boros passes no candidate before they are listed, since the workflow run behind its listed checks goes on until then.
 - Each shard first counts the wrong changes of the whole change (`--needed-of`, `tools/mutation/README.md`), before the full install and before any test, and from those that kept verdicts leave to try takes how many shards are needed: one for each 80 wrong changes, rounded up, at least 2 and at most 16.
 - What a test noticed in an earlier round of the same branch is not tried again while nothing that the verdict rests on changed: the verdicts go from round to round in the cache of the forge, and all shards of a run start with one set of them, the artifact `mutation-noticed-at-start` (`docs/architecture.md`, "Checks that run where the remote is").
 - A shard whose number is above that says that it is not needed, skips the rest and passes; the needed ones share the preparation and the wrong changes among themselves (`--prepare` and `--shard`, with the needed number).
@@ -73,7 +73,7 @@ The stream of an issue (`#2034`).
 
 The scanner (`#2113`).
 
-- It is a job of `verify.yml` with no condition: it runs wherever both parts of `verify` run, on the trunk and on every branch under `boros/checks/`, the ones for work by hand among them, and also on a trunk whose tree already passed, where the jobs that judge the tree do not run.
+- It is a job of `verify.yml` with no condition: it runs on every push to the trunk and to a branch under `boros/checks/`, the ones for work by hand among them, and also where the tree already passed and the jobs that judge it do not run.
 - It is named by a commit, as every action of the workflow is (`verify.yml:23`).
 - It reads the commits that the push brings.
 - No file of the repository holds a line that it matches: a test that needs a value shaped like a key builds it from parts (`docs/design/exits.md`).
@@ -89,7 +89,7 @@ The scanner (`#2113`).
 | The mutation job answering from a kept mark            | Taken, for each wrong change that a test noticed and not for the whole job         | The shards took 78% of the machine time of 529 rounds, and a stream asked for about 6 rounds for each entry; the mark covers what the verdict rests on, and one in twenty is tried anyway                                                          | `#2522`; `mutation-shard` and `mutation` of `verify.yml`          | cheap: one key of `mutation.json`           |
 | A batch that enters together, with bisection           | Not taken now                                                                      | Entering is about a ninth of the time of a stream (11.9%), the rounds of different streams ran side by side, on top of the trunk too until `#2314`, and none of 18 rounds after a move of the trunk refused the work                               | measurement of the log                                            | cheap to add, costly to build               |
 | One word that lets a group of parked changes in        | Not in `#1842`                                                                     | It changes how much the owner types, not how often he is needed; it is a command of the kernel, and a unit of its own                                                                                                                              | judgment                                                          | cheap                                       |
-| Where the scanner runs                                 | Everywhere both parts of `verify` run                                              | A push straight to the trunk is the one push that a habit cannot stop, and a job with no condition has none to get wrong                                                                                                                           | `verify.yml:15`                                                   | cheap                                       |
+| Where the scanner runs                                 | On every push that starts `verify`                                                 | A push straight to the trunk is the one push that a habit cannot stop, and a job with no condition has none to get wrong                                                                                                                           | `verify.yml:5`                                                    | cheap                                       |
 | The parsed project                                     | A union of two shapes; the keys stay                                               | The reference file of `#1937` holds the keys of the file, and whoever reads `project.checks` today reads it tomorrow                                                                                                                               | `project.ts:268-282`                                              | cheap                                       |
 
 ## What each unit leaves alone
@@ -103,10 +103,10 @@ The scanner (`#2113`).
 
 ## Out
 
-- A second prefix of branches for work by hand: `boros/checks/hand-` and a name is covered by the pattern of the workflow (`verify.yml:15`).
+- A second prefix of branches for work by hand: `boros/checks/hand-` and a name is covered by the pattern of the workflow (`verify.yml:5`).
 - A suite that the fake of GitHub and GitHub itself both pass: it cannot run here.
-- The run that follows an entry on the branch of a pull request, and that nobody waits for.
-  The run on the trunk is no longer one of these: boros reads it after the entry, and since `#2314` a trunk whose tree already passed on a branch under `boros/checks/` stands on that run, and the jobs that judge the tree do not run again (`docs/architecture.md`, "Checks that run where the remote is").
+- The run that follows an entry on the branch of a pull request, and that nobody waits for: since `#2530` it stands on the run that passed the same tree, and the jobs that judge the tree do not run again.
+  The run on the trunk is not one of these, since boros reads it after the entry; since `#2314` it stands on an earlier run in the same way (`docs/architecture.md`, "Checks that run where the remote is").
 - A private copy of the remote for the offer.
 
 ## Settled since
