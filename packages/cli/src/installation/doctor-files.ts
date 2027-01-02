@@ -88,7 +88,8 @@ function policyAt(
   const about = { name: "policy file" };
   const absent = policyFile === undefined && !existsSync(where);
   try {
-    const { policy, isolation } = settingsFrom(absent ? {} : parse(readFileSync(where, "utf8")));
+    const settings = settingsFrom(absent ? {} : parse(readFileSync(where, "utf8")));
+    const { policy, isolation } = settings;
     const repositories = projects.map((project) => project.repository);
     const onThisMachine = isolationWhereLinksLead(isolation, { dataDir, machine, repositories });
     const finding: Finding = absent
@@ -98,7 +99,9 @@ function policyAt(
           seen: "No policy file is named and the data folder holds none: boros works under its defaults.",
         }
       : { ...about, where, status: "ok", seen: "The policy file reads as a policy." };
-    return { findings: [finding], policy, isolation: onThisMachine, policyFile: where };
+    const { isolationToCome } = settings;
+    const writtenIsolation = { isolation, isolationToCome };
+    return { findings: [finding], policy, isolation: onThisMachine, writtenIsolation, policyFile: where };
   } catch (failure) {
     const seen = "The policy file does not read as a policy.";
     const advice =
@@ -120,6 +123,10 @@ export function readFiles(
   const { findings, ...settings } = policyAt(named, machine, projects);
   return {
     findings: [...(read.length === 0 ? [NO_PROJECT] : read.map((each) => each.finding)), ...findings],
-    installed: { ...settings, projects },
+    installed: {
+      ...settings,
+      projects,
+      ...(projects.length < read.length ? { hasProjectNotRead: true } : {}),
+    },
   };
 }

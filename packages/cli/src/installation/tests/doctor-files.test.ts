@@ -68,6 +68,7 @@ describe("reading the project files that the command line names", () => {
       `blog ${resolve("kept/blog.git")}`,
     ]);
     expect(read.installed.projects[0]?.trunk).toBe("main");
+    expect(read.installed).not.toHaveProperty("hasProjectNotRead");
   });
 
   it("says that a project is needed when none is named, and still reads the policy", () => {
@@ -107,6 +108,7 @@ describe("reading the project files that the command line names", () => {
     });
     expect(read.findings[1]).toMatchObject({ status: "ok", project: "shop" });
     expect(read.installed.projects.map((project) => project.id)).toEqual(["shop"]);
+    expect(read.installed.hasProjectNotRead).toBe(true);
   });
 
   it("makes a finding of a file that is no JSON, with what the parser said", () => {
@@ -173,6 +175,7 @@ describe("reading the policy file", () => {
     expect(installed.isolation?.deniedReadPaths).toContain("/home/ana/.ssh");
     expect(installed.isolation?.deniedReadPaths).toContain(join(folder, "data", "boros.db"));
     expect(installed.isolation?.readablePaths).toEqual(["/home/ana/.nodes/24"]);
+    expect(installed.writtenIsolation?.isolation).toMatchObject({ deniedReadPaths: [], readablePaths: [] });
     expect(installed.policyFile).toBe(join(folder, "data", "policy.yaml"));
   });
 

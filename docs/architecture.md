@@ -182,7 +182,7 @@ The rows are the order of the folders, from the top.
 | Row  | Folder         | What lives there                                                                                        |
 | ---- | -------------- | ------------------------------------------------------------------------------------------------------- |
 | 1    | `commands`     | The commands: what each is given, carries out and prints, and the wiring of the adapters                |
-| 2    | `doctor`       | What `boros doctor` looks at: the machine, the disk, the backups, the runtimes and the service          |
+| 2    | `doctor`       | What `boros doctor` looks at: the machine, the settings, the disk, the backups, runtimes and service    |
 | 3    | `reports`      | What the owner reads: the overview, the summary, the lines of the report, the quota, why work stopped   |
 | 3    | `service`      | `boros serve`, what it does by itself while it serves, and the service that the system keeps running    |
 | 4    | `updates`      | The version of boros at work: its commit, its update, rehearsal, trial and judge, and the put-back      |
@@ -3277,6 +3277,7 @@ What cannot be known without spending or changing something is said as not known
 | Node                          | The command line                   | Its version against the one the repository asks for           |
 | The files of boros itself     | The command line                   | The skills and the entry of a run can be read                 |
 | git, repositories and remotes | `workspace-git`                    | The version, the trunk of each project, a listing of remotes  |
+| Settings that name files      | The command line                   | Each pattern and path against the files of the trunks         |
 | The data folder and its lock  | The command line                   | Its rights, and the process that holds the lock               |
 | The disk of the data folder   | The command line                   | The space free on its volume, against the floor of the policy |
 | The database                  | `store-sqlite`                     | Its version and `quick_check`, from a file left as it lies    |
@@ -3328,6 +3329,22 @@ A look runs no command of a project, neither its setup nor its gates, which only
   The same signal a second time ends the process at once, and the next rehearsal clears the workspace and the rounds that it left.
   The process listens for the two only once the rehearsal starts, so a plain look, and the look before a rehearsal, end at once.
 - It is no part of `partsOf`, so `GET /v1/checkup` never runs it.
+
+A pattern that matches nothing holds nothing, so the look at the settings warns of each setting about the repository that matches no file of the trunk.
+The use case is `findSettingsWithoutFiles`, in `packages/application/src/installation/settings-without-files.ts`, which writes nothing and tells nobody; `packages/cli/src/doctor/doctor-settings.ts` makes the findings of its answer.
+
+- It looks at the patterns that the owner wrote in `risk.rules`, `risk.judges.paths` and `risk.judges.tests`, and not at a list that holds exactly the defaults; at each path of `generated` in a project file, compared as it is; and at the paths of `isolation.writablePaths`, `readablePaths`, `deniedReadPaths` and `protectedPaths` as the policy file writes them, each of which matches the file or the folder of that name.
+  A path of the isolation that starts with `/` or `~`, or that leaves the repository by `..`, is outside the repository and is left out.
+- An entry marked `toCome: true` is never told, whether or not it matches.
+- Several projects share one policy, so a pattern of the policy is told only when it matches no file in the trunk of any project.
+  A path of a project file is held to the trunk of its own project.
+- When the trunk of a project cannot be read, that is a warning of that project and no pattern of the policy is told, since nobody can know; when a project file could not be read, one warning says how many patterns match nothing in the other projects.
+- The history of a trunk is read only when some setting matches nothing in it.
+  The files that once matched are followed through every later move to the paths that the trunk holds today, and are told as those paths, as the folder that more than three of them share, or as the first three and how many more.
+  A file that was removed, or a pattern that never matched, is told with no place.
+- It reads the repository of boros as it is: it fetches nothing, makes nothing ready there, and leaves no record of its gits.
+- Each is a `warn` that names the setting and the pattern first; past the findings that one part may give, the last one says how many are left out.
+  It is `ok` when all match, and `absent` when nothing is written.
 
 A finding is data: a name that is the same every time, the project it is of when it is of one, how the thing is, one sentence that boros wrote, and the advice when it warns or is wrong.
 `ok` is as boros needs it.
@@ -3577,7 +3594,7 @@ These ports each have one contract suite, which the adapter and the fake of the 
   Its part `describeOwnChangeToldToGates` holds what the patch and `added` tell of a stream that stands on another.
   Its part `describePuttingWorkOnTrunk` holds `putOnTrunk`, which no use case calls yet.
   Its part `describeRoundOwedBeforeTrunk` holds the order that lets a stream in only when its very files passed.
-  Its part `describeReadingTheTrunk` holds `listFilesOfTrunk` and `listMovesOldestFirst`, which say from the repository of boros alone, with no remote read and no workspace, which files a commit holds and where files moved in the history that the trunk took; a git that fails is a failure there and never an empty list, and no use case calls them yet.
+  Its part `describeReadingTheTrunk` holds `listFilesOfTrunk` and `listMovesOldestFirst`, which say from the repository of boros alone, with no remote read and no workspace, which files a commit holds and where files moved in the history that the trunk took; a git that fails is a failure there and never an empty list; `findSettingsWithoutFiles` asks them.
 
 One more suite belongs to no port: `describeHolderOfCommands`, for whatever holds a command, which says that the next command is given what the first was after that one changed its folders, or is refused by the name of the folder.
 Three adapters pass it: `sandbox-srt`, by the settings it writes and in the real sandbox; `runtime-claude`, in two runs and in one session; and `container-docker`, by the arguments that Docker is given, in one round and in two.

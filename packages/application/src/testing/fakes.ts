@@ -94,6 +94,7 @@ export function testApplication(parts: {
       issues: "Take each issue apart.",
     },
     isolation: IsolationSchema.parse({}),
+    writtenIsolation: { isolation: IsolationSchema.parse({}), isolationToCome: IsolationSchema.parse({}) },
     knownPlaces: parts.knownPlaces ?? NO_PLACE_KNOWN,
     parts: [],
     world,

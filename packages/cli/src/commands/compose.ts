@@ -173,7 +173,7 @@ export function openStoreIn(dataDir: string): SqliteStore {
 export function compose({ dataDir, project, others, settings, listen }: Installation): Application {
   makeDataFolder(dataDir);
   const projects = [project, ...(others ?? [])];
-  const { policy, isolation: tuned } = settings ?? loadSettings(dataDir);
+  const { policy, isolation: tuned, isolationToCome } = settings ?? loadSettings(dataDir);
   // One for all: the troubles of the issues and of the runs are said on the error output with the others, each once.
   const troubles = new TroublesSaidOnce();
   const { workspaces, gates, isolation, knownPlaces } = makeWorkspacesAndGates({
@@ -219,6 +219,7 @@ export function compose({ dataDir, project, others, settings, listen }: Installa
       issues: skill("issues"),
     },
     isolation,
+    writtenIsolation: { isolation: tuned, isolationToCome },
     knownPlaces,
     parts: partsOf(dataDir, listen ?? DEFAULT_LISTEN),
   };

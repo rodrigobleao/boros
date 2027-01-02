@@ -19,7 +19,8 @@ export const CheckupSchema = z.object({ canWork: z.boolean(), findings: z.array(
  * program or a file said. What is left is the sentences that boros wrote.
  */
 export async function checkInstallation({ app }: Call): Promise<Reply> {
-  const installed = { projects: app.projects.all(), policy: app.policy, isolation: app.isolation };
+  const { policy, isolation, writtenIsolation } = app;
+  const installed = { projects: app.projects.all(), policy, isolation, writtenIsolation };
   const findings = await checkUp(app.parts, installed);
   return { status: OK, body: { canWork: canWork(findings), findings: findings.map(publicOf) } };
 }

@@ -1,7 +1,7 @@
 import type { ProjectConfig, Workspaces } from "@boros/application";
 import { compareWithApprovedCommit } from "../reading/approved-change.ts";
+import { listFilesOfCommit, listMovesInHistory } from "../reading/files-and-moves.ts";
 import { listFilesChangedSince } from "../reading/files-changed.ts";
-import { listFilesOfCommit, listMovesInHistory } from "./files-and-moves.ts";
 import { readJoinedPlacesAgain } from "./joined-clash.ts";
 import { findCommitInHistory, listPathsChangedInHistory, readTrunkFile } from "./trunk-reading.ts";
 

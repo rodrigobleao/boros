@@ -47,6 +47,7 @@ describe("the parts of an installation", () => {
     "node",
     "installation",
     "git",
+    "settings",
     "data folder",
     "disk",
     "database",

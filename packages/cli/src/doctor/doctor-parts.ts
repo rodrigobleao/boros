@@ -18,6 +18,7 @@ import { OpenedFoldersCheckup } from "./doctor-opened-folders.ts";
 import { RuntimesCheckup, sandboxedAmong } from "./doctor-runtimes.ts";
 import { ServiceCheckup } from "./doctor-service.ts";
 import { ServiceLogCheckup } from "./doctor-service-log.ts";
+import { SettingsCheckup } from "./doctor-settings.ts";
 
 export function partsOf(
   dataDir: string,
@@ -30,6 +31,7 @@ export function partsOf(
     new NodeCheckup(),
     new OwnFilesCheckup(),
     new GitCheckup(),
+    new SettingsCheckup(),
     new DataFolderCheckup(dataDir),
     new DiskCheckup(dataDir),
     new DatabaseCheckup(join(dataDir, DATABASE_FILE)),

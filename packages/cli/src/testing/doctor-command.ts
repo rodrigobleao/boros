@@ -20,6 +20,7 @@ export const ALL_OK = [
   "ok     git",
   "ok     repository (shop)",
   "--     remote (shop)",
+  "--     settings",
   "--     data folder",
   "--     disk",
   "--     database",

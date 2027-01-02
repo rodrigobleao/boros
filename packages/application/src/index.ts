@@ -65,18 +65,7 @@ export { type RefusalByChecks, tellUnnoticedChanges } from "./gates/unnoticed-ch
 export { takeDailyReading } from "./improve/daily-reading.ts";
 export { outlineOf, outlinesOf, type ProjectOutline, ProjectOutlineSchema } from "./improve/outline.ts";
 export { type Shelved, shelveParked } from "./improve/shelve.ts";
-export {
-  canWork,
-  checkUp,
-  type Examinable,
-  type Finding,
-  FindingSchema,
-  type Installed,
-  MAX_FINDINGS_OF_A_PART,
-  type PublicFinding,
-  PublicFindingSchema,
-  publicOf,
-} from "./installation/checkup.ts";
+export * from "./installation/checkup.ts";
 export type { CodeOfBoros, PathsChangedInBoros } from "./installation/code-of-boros.ts";
 export { gigabytesIn } from "./installation/disk.ts";
 export {
@@ -93,6 +82,7 @@ export {
   type StartOfBoros,
 } from "./installation/installation.ts";
 export * from "./installation/kept-places.ts";
+export * from "./installation/settings-without-files.ts";
 export {
   type IssueFound,
   IssueFoundSchema,

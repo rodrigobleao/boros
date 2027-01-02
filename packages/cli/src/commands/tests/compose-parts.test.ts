@@ -121,6 +121,22 @@ describe("the settings of an installation that is given none", () => {
     expect(policy.maxConcurrentStreams).toBe(7);
     expect(isolation.gates).toBe("open");
   });
+
+  it("keep the paths of the isolation as they are written, with their marks and nothing that boros adds", () => {
+    mkdirSync(dataDir);
+    const written = 'isolation:\n  deniedReadPaths: ["keys", { path: "codes", toCome: true }]\n';
+    writeFileSync(join(dataDir, "policy.yaml"), written);
+    const { isolation, writtenIsolation } = composeUntilTestEnds();
+    expect(writtenIsolation.isolation).toMatchObject({
+      deniedReadPaths: ["keys", "codes"],
+      protectedPaths: [],
+    });
+    expect(writtenIsolation.isolationToCome).toMatchObject({
+      deniedReadPaths: ["codes"],
+      protectedPaths: [],
+    });
+    expect(isolation.deniedReadPaths.length).toBeGreaterThan(2);
+  });
 });
 
 describe("the disk of an installation", () => {

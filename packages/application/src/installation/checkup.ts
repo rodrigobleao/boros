@@ -3,12 +3,13 @@ import { z } from "zod";
 import type { Isolation } from "../agent/run-contract.ts";
 import { saidBy } from "../log/troubles.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import type { WrittenIsolation } from "./written-settings.ts";
 
 /** A name is a few words for the thing that was looked at, never a sentence. */
 const MAX_NAME_CHARS = 60;
 
 /** One sentence, with room for the names and the numbers it quotes. */
-const MAX_SEEN_CHARS = 400;
+export const MAX_SEEN_CHARS = 400;
 
 /** What to do is a few sentences: anything longer is a manual, and belongs in one. */
 const MAX_ADVICE_CHARS = 600;
@@ -66,11 +67,18 @@ export const PublicFindingSchema = z.discriminatedUnion("status", [
 ]);
 export type PublicFinding = z.infer<typeof PublicFindingSchema>;
 
+export type IsolationAsInstalled = {
+  readonly isolation: Isolation;
+  readonly writtenIsolation: WrittenIsolation;
+};
+
 /** What there is to look at: the projects whose files could be read, and the policy when its file could. */
 export type Installed = {
   readonly projects: readonly ProjectConfig[];
+  readonly hasProjectNotRead?: boolean | undefined;
   readonly policy?: Policy | undefined;
   readonly isolation?: Isolation | undefined;
+  readonly writtenIsolation?: WrittenIsolation | undefined;
   readonly policyFile?: string | undefined;
 };
 

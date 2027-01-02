@@ -218,14 +218,16 @@ trunk in one session.
 
 - **A look at the installation.** `boros doctor --project <project.json>` looks at this machine and this
   installation and says, part by part, whether boros has what it needs: Node, git, the repository and the
-  remote of the project, the data folder, the free space of its disk, its database and whether it is
-  whole, when the newest backup was taken, the runtime and its sign-in, the sandbox, the folders that
-  commands may write (`WRONG` when one became a link or leads elsewhere, since no command that opens it
-  then starts; `WARN` when the policy names one by a link), GitHub, the service, the size of its log, which boros never cuts (`WARN` from 100 MB), where boros listens: at the address in
-  the file of the service when it is installed, or else at the one that `--listen` gives or the default,
-  and `WRONG` when it is not this machine, and whether the policy that it reads opens the local ports
-  of the installed service (`WARN`, since what the gates and the runs start may then call its API; `WARN`
-  too when the service is started with another policy file, which it then does not judge; `--` when no
+  remote of the project, whether each pattern and path of the settings that is about the repository matches
+  a file of the trunk (`WARN` when one matches none, with where its files moved), the data folder, the free
+  space of its disk, its database and whether it is whole, when the newest backup was taken, the runtime and
+  its sign-in, the sandbox, the folders that commands may write (`WRONG` when one became a link or leads
+  elsewhere, since no command that opens it then starts; `WARN` when the policy names one by a link), GitHub,
+  the service, the size of its log, which boros never cuts (`WARN` from 100 MB), where boros listens: at the
+  address in the file of the service when it is installed, or else at the one that `--listen` gives or the
+  default, and `WRONG` when it is not this machine, and whether the policy that it reads opens the local
+  ports of the installed service (`WARN`, since what the gates and the runs start may then call its API;
+  `WARN` too when the service is started with another policy file, which it then does not judge; `--` when no
   service is installed, since a `boros serve` started by hand is not seen from there: its own look,
   `GET /v1/checkup`, says it).
   When the gates or the runs are held in the sandbox, it runs six small commands there and says whether node
@@ -237,11 +239,12 @@ trunk in one session.
   there yet), and a `WARN` or `WRONG` one says what to do. Only a `WRONG` one makes it end with 1. On the
   installation of the trial above, on a Mac where the service is installed, it ended with `16 looked at:
   12 ok, 0 wrong, 4 absent. boros has what it needs here.` That was before the disk, the backups, the
-  address, the log of the service, the local ports and the folders that commands may write had a line,
-  and before a finding could warn: with the default floor and room above it, an address on this machine, a
-  log under 100 MB and the local ports closed by the default policy, those are four more `ok`. Since the
-  trial never served it has no backup yet, and no folder is opened to write once the workspace of its stream
-  is gone, so the same installation would end with `22 looked at: 16 ok, 0 warn, 0 wrong, 6 absent.`
+  settings, the address, the log of the service, the local ports and the folders that commands may write had
+  a line, and before a finding could warn: with the default floor and room above it, an address on this
+  machine, a log under 100 MB and the local ports closed by the default policy, those are four more `ok`.
+  Since the trial never served it has no backup yet, its settings name no file of the repository, and no
+  folder is opened to write once the workspace of its stream is gone, so the same installation would end with
+  `23 looked at: 16 ok, 0 warn, 0 wrong, 7 absent.`
 - **A rehearsal of the gates.** `boros doctor --project <project.json> --rehearse` makes the same look, and
   then runs the setup and the held gates of each project on its trunk, as those of a stream are. The trunk
   passed its gates to become the trunk, so a command that does not pass there speaks of the installation,
@@ -285,10 +288,11 @@ trunk in one session.
   ```
 
   The mark says that the files of a pattern are still to come, so that a pattern written before its folder
-  exists is not taken for a mistake; it matches files just as it would without the mark. The lists `paths`
-  and `tests` of `risk.judges` take it too, and so do `writablePaths`, `readablePaths`, `deniedReadPaths` and
-  `protectedPaths` of `isolation`, where a marked path opens or closes what it would without the mark.
-  `rules` written here replace the ones that boros comes with.
+  exists is not taken for a mistake, and `boros doctor` does not warn of it; it matches files just as it
+  would without the mark. The lists `paths` and `tests` of `risk.judges` take it too, and so do
+  `writablePaths`, `readablePaths`, `deniedReadPaths` and `protectedPaths` of `isolation`, where a marked
+  path opens or closes what it would without the mark. `rules` written here replace the ones that boros
+  comes with.
 - **The Claude runtime.** With no routes in the policy the work is done by Claude Code, through its SDK,
   so it spends from the plan or the key of whoever runs boros. Claude Code has to be signed in on the
   machine, or its key be in the environment. `boros quota` says how much of the plan is used, and

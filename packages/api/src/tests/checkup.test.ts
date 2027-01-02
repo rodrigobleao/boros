@@ -130,6 +130,7 @@ describe("the look at the installation, through the API", () => {
     expect(part.asked[0]?.projects.map((project) => project.id)).toEqual(["shop", "blog"]);
     expect(part.asked[0]?.policy).toEqual(TEST_POLICY);
     expect(part.asked[0]?.isolation).toEqual(served.app.isolation);
+    expect(part.asked[0]?.writtenIsolation).toBe(served.app.writtenIsolation);
   });
 
   it("is for whoever holds a token, and takes no other method", async () => {

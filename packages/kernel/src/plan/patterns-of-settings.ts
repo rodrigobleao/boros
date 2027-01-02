@@ -1,3 +1,4 @@
+export { matchesGlob } from "../shared/glob.ts";
 export {
   isPatternToCome,
   listPathsToCome,

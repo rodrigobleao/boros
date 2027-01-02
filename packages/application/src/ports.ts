@@ -17,14 +17,14 @@ import type {
   StreamId,
 } from "@boros/kernel";
 import type { Closing } from "./agent/closing.ts";
-import type { EffectRef, Isolation, KnownPlacesOfRun, RunReport, RunRequest } from "./agent/run-contract.ts";
+import type { EffectRef, KnownPlacesOfRun, RunReport, RunRequest } from "./agent/run-contract.ts";
 import type { Skills } from "./agent/skills.ts";
 import type { KeeperOfWorkOutside, ReaderOfLostStarts } from "./agent/work.ts";
 import type { Candidate } from "./gates/candidate.ts";
 import type { GateOfRound, GateRunner } from "./gates/gate-runner.ts";
 import type { AskStepsThatWroteLines } from "./gates/refused-lines.ts";
 import type { ForgeSilence, RemoteChecks, RoundsAtRemote } from "./gates/remote-checks.ts";
-import type { Examinable } from "./installation/checkup.ts";
+import type { Examinable, IsolationAsInstalled } from "./installation/checkup.ts";
 import type { CodeOfBoros } from "./installation/code-of-boros.ts";
 import type { InstallationKeeper } from "./installation/installation-keeper.ts";
 import type { Cursor, PlacedEvent } from "./log/cursor.ts";
@@ -396,7 +396,7 @@ export interface CodeMap {
 }
 
 /** Everything the use cases need. The entry point builds it once, with real adapters. */
-export type Application = {
+export type Application = IsolationAsInstalled & {
   readonly store: WorkStore;
   readonly clock: Clock;
   readonly ids: IdSource;
@@ -426,7 +426,6 @@ export type Application = {
   /** How much room is left on the disk of the data folder. */
   readonly disk: Disk;
   readonly skills: Skills;
-  readonly isolation: Isolation;
   readonly knownPlaces: KnownPlacesOfRun;
   /** The parts of the installation that can look at themselves, in the order their findings are told. */
   readonly parts: readonly Examinable[];
