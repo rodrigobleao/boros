@@ -56,6 +56,17 @@ async function listInTurn({ app }: Shop, project = TEST_PROJECT): Promise<Stream
   return positions.map(([id]) => id);
 }
 
+function noteEachWhosePlaceIsRead({ app, ordered }: Shop): void {
+  app.world.trunkCommitUnder = async (_, stream) => {
+    ordered.push(stream);
+    throw new Error("The remote did not answer.");
+  };
+  app.world.moveTrunkToLastOfBatch = async (_, last) => {
+    ordered.push(last);
+    throw new Error("The remote did not answer.");
+  };
+}
+
 type Stage = {
   readonly when: string;
   readonly batch: BatchByHand;
@@ -71,19 +82,23 @@ const STAGES: readonly Stage[] = [
   {
     when: "as many stand as the batch may have",
     batch: { standing: [first, second], nextMayHave: 2 },
-    goOn: [],
+    goOn: [second],
   },
   {
     when: "the next of the line has left the batch",
     batch: { standing: [first], left: [second] },
     goOn: [first],
   },
-  { when: "the batch is closed", batch: { stage: "closed", standing: [first, second] }, goOn: [] },
-  { when: "the batch passed", batch: { stage: "passed", standing: [first, second] }, goOn: [] },
+  {
+    when: "the batch is closed",
+    batch: { stage: "closed", standing: [first, second] },
+    goOn: [second],
+  },
+  { when: "the batch passed", batch: { stage: "passed", standing: [first, second] }, goOn: [second] },
   {
     when: "the batch enters, and one of it is out of the line by now",
-    batch: { stage: "entering", standing: [further, second, third] },
-    goOn: [],
+    batch: { stage: "entering", standing: [second, further, third] },
+    goOn: [third],
     inTurn: [second, third, first],
   },
   {
@@ -111,6 +126,7 @@ describe("the line to the trunk while the record of a batch is kept for its proj
     async ({ batch, goOn, inTurn = AS_THEY_BECAME_READY }) => {
       const shop = await leaveInLine(AS_THEY_BECAME_READY);
       await keepByHand(shop.app, batch);
+      noteEachWhosePlaceIsRead(shop);
       const logs = () => Promise.all(AS_THEY_BECAME_READY.map((id) => historyOf(shop.app, id)));
       const logsBefore = await logs();
 

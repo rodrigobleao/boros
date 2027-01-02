@@ -88,7 +88,7 @@ export function keepStanding(
   streams: readonly StreamId[],
   batch: Omit<BatchByHand, "standing"> = {},
 ): Promise<void> {
-  const known = knownByHand(batch);
+  const known = knownByHand({ ...batch, standing: streams });
   const standing = streams.map((stream) => ({ stream, head: app.world.memory.headOf(stream) }));
   return keepKnown(app, KnownOfEntryBatchSchema.parse({ ...known, batch: { ...known.batch, standing } }));
 }

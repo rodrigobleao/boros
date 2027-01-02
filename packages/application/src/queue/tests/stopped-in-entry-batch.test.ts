@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { entriesInOrder, first, kindsInLogOf, second, third } from "../../testing/entry-line.ts";
 import {
   filesOfStreams,
+  keepTrunkFromBeingRead,
   letStreamsEnterTogether,
   ONE_TRY_OF_EACH_GATE,
   readFilesOf,
@@ -29,6 +30,7 @@ describe("a stream that is stopped while it stands", () => {
     const shop = await letStreamsEnterTogether();
     const { app } = shop;
     const [front, last] = others;
+    keepTrunkFromBeingRead(app);
     await shop.goOn();
     expect((await readStanding(app)).standing).toEqual(THREE);
     expect((await tell(app, stopped, { type: "CancelStream" })).kind).toBe("accepted");
@@ -48,6 +50,7 @@ describe("a stream that is stopped while it stands", () => {
   it("does not stand where it stood once it is taken up again", async () => {
     const shop = await letStreamsEnterTogether({ streams: [first, second] });
     const { app } = shop;
+    keepTrunkFromBeingRead(app);
     await shop.goOn();
     await tell(app, first, { type: "CancelStream" });
     await tell(app, second, { type: "CancelStream" });

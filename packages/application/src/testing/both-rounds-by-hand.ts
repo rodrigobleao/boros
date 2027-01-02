@@ -63,7 +63,7 @@ export class SideAnsweredByHand {
   }
 }
 
-async function reportBothRoundsNext(app: TestApplication, { ref }: GateRequest): Promise<boolean> {
+export async function reportBothRoundsNext(app: TestApplication, { ref }: GateRequest): Promise<boolean> {
   return app.store.transaction(async (tx) => {
     const round = (await tx.pendingEffects()).find(({ id }) => id === ref.id);
     if (round?.effect.kind !== "RunGates" || round.effect.purpose !== "integration") return false;

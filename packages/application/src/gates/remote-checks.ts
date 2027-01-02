@@ -67,13 +67,13 @@ export class ForgeGaveNoAnswer extends Error {}
 export const ForgeSilenceSchema = z.object({ since: InstantSchema, firstFailure: z.string() }).readonly();
 export type ForgeSilence = z.infer<typeof ForgeSilenceSchema>;
 
-export async function remotelyChecked(
+export async function remotelyChecked<Unsent extends NotSent = NotSent>(
   app: Pick<Application, "workspaces" | "checks">,
   project: ProjectConfig,
   stream: StreamId,
   judged: CommitId,
-  recordSending?: () => Promise<NotSent | undefined>,
-): Promise<GateOutcome | NotSent> {
+  recordSending?: () => Promise<Unsent | undefined>,
+): Promise<GateOutcome | Unsent> {
   if (await app.workspaces.hasFilesPassedByRemoteChecks(project, stream, judged)) return { kind: "passed" };
   const notSent = await recordSending?.();
   if (notSent) return notSent;

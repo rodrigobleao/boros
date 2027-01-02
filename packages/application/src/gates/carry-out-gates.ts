@@ -122,7 +122,7 @@ function namesOfHeldGates(project: ProjectConfig) {
   return listHeldGates(project).map((gate) => gate.name);
 }
 
-function namingWhatPassed(
+export function namingWhatPassed(
   outcome: GateOutcome,
   project: ProjectConfig,
   judged: { readonly commit: CommitId; readonly remote?: true },
@@ -202,11 +202,11 @@ async function chooseCandidateForRemoteChecks(
   return { judged: candidate, sent: candidate };
 }
 
-async function chooseSealedChangeForRemoteChecks(
+export async function chooseSealedChangeForRemoteChecks(
   app: Pick<Application, "workspaces">,
   project: ProjectConfig,
   { stream, id }: PendingEffect,
-  { history, renewedAs }: RoundOfRemoteChecks,
+  { history, renewedAs }: Omit<RoundOfRemoteChecks, "ask">,
 ): Promise<CommitsForRemoteChecks> {
   const committed = lastCommitOfBranch(history);
   if (committed === undefined) throw new Error(`No step of the stream ${stream} is sealed.`);

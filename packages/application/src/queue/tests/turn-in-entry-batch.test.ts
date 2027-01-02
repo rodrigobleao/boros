@@ -6,7 +6,7 @@ import { keepByHand, readKnown } from "../../testing/batches-kept.ts";
 import { PROJECT_CHECKED_ONCE_WHOLE } from "../../testing/checked-projects.ts";
 import { entriesInOrder, first, kindsInLogOf, second, third } from "../../testing/entry-line.ts";
 import type { TestApplication } from "../../testing/fakes.ts";
-import { letStreamsEnterTogether, readStanding } from "../../testing/put-in-batch.ts";
+import { keepTrunkFromBeingRead, letStreamsEnterTogether, readStanding } from "../../testing/put-in-batch.ts";
 import {
   askForWork,
   books,
@@ -18,7 +18,7 @@ import {
   shopWhoseTrunkBreaks,
   workAfter,
 } from "../../testing/red-trunk.ts";
-import { statusOf, tell } from "../../testing/requests.ts";
+import { historyOf, statusOf, tell } from "../../testing/requests.ts";
 import { goOnInEntryBatch, takeTurnInEntryBatch } from "../put-in-entry-batch.ts";
 
 async function findWorkOf(app: TestApplication, stream: StreamId) {
@@ -47,6 +47,35 @@ function cancelAtOrder(
   };
 }
 
+async function letMapsWaitForRedTrunk({ isBatchKept }: { readonly isBatchKept: boolean }) {
+  const policy = policyWith({ maxConcurrentStreams: 4, maxAttemptsPerStep: 1, replan: { times: 0 } });
+  const shop = openShop(shopWhoseTrunkBreaks({ policy }));
+  const { app, world } = shop;
+  const failToIntegrate = () => {
+    throw new Error("The trunk does not answer.");
+  };
+  world.onIntegrate = failToIntegrate;
+  if (isBatchKept) await keepByHand(app, {});
+  await askForWork(app, maps);
+  breakTrunk(world);
+  await askForWork(app, books);
+  world.onIntegrate = () => undefined;
+  await workAfter(shop, policy.effectTries.firstPauseSeconds * MS_PER_SECOND);
+  await workAfter(shop, TRUNK_LOOK_INTERVAL_MS);
+  expect(await statusOf(app, maps)).toMatchObject({ status: "reverifying", awaits: "checks" });
+  world.onIntegrate = failToIntegrate;
+  await askForWork(app, mending);
+  await workAfter(shop, TRUNK_LOOK_INTERVAL_MS);
+  expect((await statusOf(app, mending)).status).toBe("integrating");
+  expect(await statusOf(app, maps)).toMatchObject({ status: "reverifying", awaits: "checks" });
+  world.onIntegrate = () => undefined;
+  await workAfter(shop, 10 * TRUNK_LOOK_INTERVAL_MS);
+  await workAfter(shop, TRUNK_LOOK_INTERVAL_MS);
+  expect(entriesInOrder(app).slice(0, 2)).toEqual([mending, maps]);
+  const logOfMaps = (await historyOf(app, maps)).map(({ body }) => body);
+  return { app, logOfMaps };
+}
+
 describe("the turn of a stream in a batch", () => {
   it("is not taken by one that another came before since the work looked, nor marks it as begun", async () => {
     const { app, putOn, putWhole } = await letStreamsEnterTogether();
@@ -56,22 +85,25 @@ describe("the turn of a stream in a batch", () => {
     expect(await listBegun(app)).toEqual(begun);
   });
 
-  it("is over for all of them once the batch is closed, and none has begun to enter", async () => {
+  it("is of the first alone once the batch passed, and all have begun to enter", async () => {
     const shop = await letStreamsEnterTogether();
     const { app, checks, putOn, putWhole } = shop;
     await shop.goOn();
     const [orders, judged] = [putOn.length, checks.judged.length];
-    for (const stream of [first, second, third]) await dispatch(app, await findWorkOf(app, stream));
+    const begun = await listBegun(app);
+    expect(begun).toHaveLength(3);
+    for (const stream of [second, third]) await dispatch(app, await findWorkOf(app, stream));
     expect(putOn).toHaveLength(orders);
     expect(checks.judged).toHaveLength(judged);
     expect(putWhole).toEqual([]);
-    expect(await listBegun(app)).toEqual([]);
+    expect(await listBegun(app)).toEqual(begun);
   });
 
   it("goes to the next, on the same last one, when the one being put is cancelled", async () => {
     const shop = await letStreamsEnterTogether();
     const { app, putOn } = shop;
     cancelAtOrder(shop, second, 3);
+    keepTrunkFromBeingRead(app);
     await shop.goOn();
     await shop.goOn();
     expect(await readStanding(app)).toEqual({
@@ -119,6 +151,7 @@ describe("the turn of a stream in a batch", () => {
   it("is over for the batch at the notice of one that stood among others and was stopped", async () => {
     const shop = await letStreamsEnterTogether({ streams: [first, second] });
     const { app } = shop;
+    keepTrunkFromBeingRead(app);
     await shop.goOn();
     expect((await readStanding(app)).standing).toEqual([first, second]);
     await tell(app, first, { type: "CancelStream" });
@@ -153,30 +186,10 @@ describe("the turn of a stream in a batch", () => {
   });
 
   it("is not needed by one that waits outside the line for a trunk that is refused by itself", async () => {
-    const policy = policyWith({ maxConcurrentStreams: 4, maxAttemptsPerStep: 1, replan: { times: 0 } });
-    const shop = openShop(shopWhoseTrunkBreaks({ policy }));
-    const { app, world } = shop;
-    const failToIntegrate = () => {
-      throw new Error("The trunk does not answer.");
-    };
-    world.onIntegrate = failToIntegrate;
-    await keepByHand(app, {});
-    await askForWork(app, maps);
-    breakTrunk(world);
-    await askForWork(app, books);
-    world.onIntegrate = () => undefined;
-    await workAfter(shop, policy.effectTries.firstPauseSeconds * MS_PER_SECOND);
-    await workAfter(shop, TRUNK_LOOK_INTERVAL_MS);
-    expect(await statusOf(app, maps)).toMatchObject({ status: "reverifying", awaits: "checks" });
-    world.onIntegrate = failToIntegrate;
-    await askForWork(app, mending);
-    await workAfter(shop, TRUNK_LOOK_INTERVAL_MS);
-    expect((await statusOf(app, mending)).status).toBe("integrating");
-    expect(await statusOf(app, maps)).toMatchObject({ status: "reverifying", awaits: "checks" });
-    world.onIntegrate = () => undefined;
-    await workAfter(shop, 10 * TRUNK_LOOK_INTERVAL_MS);
-    await workAfter(shop, TRUNK_LOOK_INTERVAL_MS);
-    expect(entriesInOrder(app).slice(0, 2)).toEqual([mending, maps]);
+    const { app, logOfMaps } = await letMapsWaitForRedTrunk({ isBatchKept: true });
     expect(await readKnown(app)).toBeDefined();
+    const today = await letMapsWaitForRedTrunk({ isBatchKept: false });
+    expect(await readKnown(today.app)).toBeUndefined();
+    expect(logOfMaps).toEqual(today.logOfMaps);
   });
 });

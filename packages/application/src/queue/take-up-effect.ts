@@ -27,7 +27,8 @@ export function takeUpEffectIfStillWanted(
     if (!(await isStillPending(tx, pending))) return undefined;
     const turn = await takeTurnInEntryBatch(tx, pending);
     if (turn === undefined) return undefined;
-    await recordThatIntegrationBegan(tx, pending);
+    // why: until all of a batch begin to enter at once, a cancel of any of them still undoes it; held by "is undone by a cancel of any of them that comes right before they begin to enter: %s"
+    if (turn.kind !== "enters_with_others") await recordThatIntegrationBegan(tx, pending);
     const pausesKnown = await readIdsOfPauses(tx, pending.origin);
     return { pending, pausesKnown, isTakenBackFirst: await isToBeTakenBackFirst(tx, pending), turn };
   });

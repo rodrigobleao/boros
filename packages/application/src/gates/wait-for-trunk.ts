@@ -8,6 +8,7 @@ import {
   type NameOfCheckOnTrunk,
   type RedCheck,
 } from "../merge/check-on-trunk.ts";
+import { endTurnOfStream } from "../merge/entry-line.ts";
 import type { Application, PendingEffect, StoredEvent, WorkTransaction } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { nameRoundSentAnew } from "../sending/name-of-round.ts";
@@ -74,7 +75,10 @@ export async function leaveWaitForTrunk(
 }
 
 export async function settleWaitForTrunk(
-  tx: Pick<WorkTransaction, "checksOnTrunkOf" | "keepCheckOnTrunk" | "postponeEffect">,
+  tx: Pick<
+    WorkTransaction,
+    "checksOnTrunkOf" | "keepCheckOnTrunk" | "knownOfEntryBatchIn" | "postponeEffect"
+  >,
   pending: PendingEffect,
   next: NextOfWaitForTrunk,
 ): Promise<void> {
@@ -88,7 +92,7 @@ export async function settleWaitForTrunk(
       }));
       return tx.postponeEffect(pending.id);
     case "turn_ended":
-      return tx.postponeEffect(pending.id);
+      return endTurnOfStream(tx, pending);
   }
 }
 

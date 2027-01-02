@@ -8,6 +8,7 @@ import { first, second, third } from "./entry-line.ts";
 import { FakeWorld, TEST_POLICY, type TestApplication, testApplication } from "./fakes.ts";
 import type { FakeGate } from "./gate-rounds.ts";
 import { MemoryStore } from "./memory-store.ts";
+import { FakeRecords } from "./records.ts";
 import { oneStep, plan } from "./requests.ts";
 import { sayUrgency } from "./urgency.ts";
 
@@ -20,6 +21,7 @@ export const ONE_TRY_OF_EACH_GATE = PolicySchema.parse({ ...TEST_POLICY, gates: 
 export type ShopToPut = {
   readonly app: TestApplication;
   readonly checks: ChecksWithTrunkReadApart;
+  readonly records: FakeRecords;
   readonly putOn: [StreamId, CommitId | "trunk"][];
   readonly putWhole: StreamId[];
   readonly startBoros: (ids: string) => TestApplication;
@@ -33,6 +35,7 @@ type WhatIsInLine = PartsOfShop & {
   readonly streams?: readonly StreamId[];
   readonly urgent?: StreamId;
   readonly changeSharedFile?: readonly StreamId[];
+  readonly areUnheldGatesAway?: boolean;
 };
 
 function watchOrdersToTrunk(world: FakeWorld): Pick<ShopToPut, "putOn" | "putWhole"> {
@@ -55,12 +58,13 @@ function watchOrdersToTrunk(world: FakeWorld): Pick<ShopToPut, "putOn" | "putWho
 }
 
 export async function leaveStreamsInLine(asked: WhatIsInLine = {}): Promise<ShopToPut> {
-  const { streams = THREE, urgent, changeSharedFile = [], ...parts } = asked;
+  const { streams = THREE, urgent, changeSharedFile = [], areUnheldGatesAway = false, ...parts } = asked;
   const store: WorkStore = new MemoryStore();
   const [world, checks, clock] = [new FakeWorld(), new ChecksWithTrunkReadApart(), handClock()];
+  const records = new FakeRecords();
   const project = parts.project ?? PROJECT_CHECKED_ONCE_WHOLE;
   const startBoros = (ids: string) =>
-    testApplication({ ...parts, project, store, world, checks, clock, ids: sequentialIds(ids) });
+    testApplication({ ...parts, project, store, world, checks, records, clock, ids: sequentialIds(ids) });
   const app = startBoros("before");
   const answer = world.onRun;
   world.onRun = (request) => {
@@ -68,24 +72,45 @@ export async function leaveStreamsInLine(asked: WhatIsInLine = {}): Promise<Shop
     if (changeSharedFile.includes(stream)) world.memory.write(path, SHARED_FILE, `of ${stream}\n`);
     return answer(request);
   };
-  const { onIntegrate, putOwnCommitsOnTopOf } = world;
+  const { onIntegrate, putOwnCommitsOnTopOf, onGate } = world;
   noteIntegrationsThatFail(app);
+  world.onGate = (gate, ...given) => {
+    if (areUnheldGatesAway && gate.name === "sandbox") throw new Error("The disk was away.");
+    return onGate(gate, ...given);
+  };
   for (const id of streams) await plan(app, id, oneStep);
   if (urgent !== undefined) await sayUrgency(app, urgent, true);
   await runUntilIdle(app);
-  Object.assign(world, { onIntegrate, putOwnCommitsOnTopOf });
+  Object.assign(world, { onIntegrate, putOwnCommitsOnTopOf, onGate });
   const letPauseEnd = () => clock.advance(LONGER_THAN_ANY_PAUSE_MS);
   const goOn = async (boros = app) => {
     letPauseEnd();
     await runUntilIdle(boros);
   };
-  return { app, checks, startBoros, letPauseEnd, goOn, ...watchOrdersToTrunk(world) };
+  return { app, checks, records, startBoros, letPauseEnd, goOn, ...watchOrdersToTrunk(world) };
 }
 
-export async function letStreamsEnterTogether(asked: WhatIsInLine = {}): Promise<ShopToPut> {
+export type ShopWithTrunkHeld = ShopToPut & { readonly letTrunkMove: () => void };
+
+export async function letStreamsEnterTogether(asked: WhatIsInLine = {}): Promise<ShopWithTrunkHeld> {
   const shop = await leaveStreamsInLine(asked);
   await keepByHand(shop.app, {});
-  return shop;
+  const { world } = shop.app;
+  const { moveTrunkToLastOfBatch } = world;
+  world.moveTrunkToLastOfBatch = async () => {
+    throw new Error("The remote did not take the commit.");
+  };
+  return { ...shop, letTrunkMove: () => Object.assign(world, { moveTrunkToLastOfBatch }) };
+}
+
+export function keepTrunkFromBeingRead({ world }: TestApplication): () => void {
+  const { trunkHead } = world;
+  world.trunkHead = async () => {
+    throw new Error("The remote did not answer.");
+  };
+  return () => {
+    world.trunkHead = trunkHead;
+  };
 }
 
 export async function readStanding(app: TestApplication) {

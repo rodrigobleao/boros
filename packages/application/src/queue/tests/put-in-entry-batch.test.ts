@@ -9,6 +9,7 @@ import { TEST_PROJECT, type TestApplication } from "../../testing/fakes.ts";
 import {
   countRoundsOf,
   filesOfStreams,
+  keepTrunkFromBeingRead,
   leaveStreamsInLine,
   letStreamsEnterTogether,
   ONE_TRY_OF_EACH_GATE,
@@ -27,7 +28,11 @@ async function readPending(app: TestApplication): Promise<string[]> {
 
 describe("the streams of a batch that gathers", () => {
   it.each([
-    { where: "with checks at the remote", project: PROJECT_CHECKED_ONCE_WHOLE, waitsFor: "AwaitChecks" },
+    {
+      where: "with checks at the remote",
+      project: PROJECT_CHECKED_ONCE_WHOLE,
+      waitsFor: "AwaitChecks",
+    },
     { where: "without checks at the remote", project: TEST_PROJECT, waitsFor: "Integrate" },
   ])(
     "are put one on the other in the order of the line, an urgent one before its elder, in a project $where",
@@ -41,6 +46,7 @@ describe("the streams of a batch that gathers", () => {
         await historyOf(app, first),
       ];
       const kindsBefore = await kindsInLogOf(app, third);
+      keepTrunkFromBeingRead(app);
       await shop.goOn();
 
       expect(await readStanding(app)).toEqual({
@@ -109,6 +115,7 @@ describe("the streams of a batch that gathers", () => {
     expect((await statusOf(app, firstPart)).status).toBe("integrating");
     expect((await sayUrgency(app, divided, true)).kind).toBe("accepted");
     await keepByHand(app, {});
+    keepTrunkFromBeingRead(app);
     await shop.goOn();
     expect((await readStanding(app)).standing).toEqual([first, firstPart, second]);
   });
@@ -116,6 +123,7 @@ describe("the streams of a batch that gathers", () => {
   it("are no more than the record lets in", async () => {
     const shop = await leaveStreamsInLine();
     await keepByHand(shop.app, { nextMayHave: 2 });
+    keepTrunkFromBeingRead(shop.app);
     await shop.goOn();
     expect(await readStanding(shop.app)).toMatchObject({ stage: "closed", standing: [first, second] });
     expect(shop.putOn.map(([stream]) => stream)).not.toContain(third);
@@ -146,6 +154,7 @@ describe("the streams of a batch that gathers", () => {
     const shop = await letStreamsEnterTogether({ streams: [first, second] });
     const { app } = shop;
     app.world.memory.repository.land("notes.txt", "from elsewhere\n");
+    keepTrunkFromBeingRead(app);
     await shop.goOn();
     expect(await readStanding(app)).toMatchObject({ stage: "closed", standing: [first, second] });
     expect((await kindsInLogOf(app, first)).slice(-2)).toEqual(["StreamRebased", "ChecksAwaited"]);
@@ -161,7 +170,7 @@ describe("a stream that fails where it is put", () => {
     const before = await kindsInLogOf(app, second);
     await shop.goOn();
     expect(await readStanding(app)).toEqual({
-      stage: "closed",
+      stage: "entering",
       standing: [first, third],
       left: [second],
       putOnAnother: [second, third],
@@ -179,7 +188,7 @@ describe("a stream that fails where it is put", () => {
     const shop = await letStreamsEnterTogether({ changeSharedFile: [first, third] });
     await shop.goOn();
     expect(await readStanding(shop.app)).toMatchObject({
-      stage: "closed",
+      stage: "entering",
       standing: [first, second],
       left: [third],
     });
@@ -192,7 +201,7 @@ describe("a stream that fails where it is put", () => {
     refuseRoundsOfSecond(app, 1);
     await shop.goOn();
     expect(await readStanding(app)).toMatchObject({
-      stage: "closed",
+      stage: "entering",
       standing: [first, third],
       left: [second],
     });
@@ -215,6 +224,7 @@ describe("a stream that fails where it is put", () => {
     const { app } = shop;
     const before = await kindsInLogOf(app, second);
     refuseRoundsOfSecond(app, 1);
+    keepTrunkFromBeingRead(app);
     await shop.goOn();
     expect((await readStanding(app)).standing).toEqual([first, second, third]);
     expect(await kindsInLogOf(app, second)).toEqual([
@@ -233,7 +243,7 @@ describe("a stream that fails where it is put", () => {
     await shop.goOn();
     expect(app.world.requests.filter(({ workspace }) => workspace.stream === first)).toHaveLength(2);
     const { stage, standing, left } = await readStanding(app);
-    expect({ stage, left }).toEqual({ stage: "closed", left: [] });
+    expect({ stage, left }).toEqual({ stage: "entering", left: [] });
     expect(standing.slice(0, 2)).toEqual([second, third]);
   });
 });

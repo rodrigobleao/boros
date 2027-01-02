@@ -4,8 +4,8 @@ import { keepByHand, readKnown } from "../../testing/batches-kept.ts";
 import { handNews } from "../../testing/beside-lasting-run.ts";
 import { PROJECT_CHECKED_ONCE_WHOLE } from "../../testing/checked-projects.ts";
 import { PROJECT_WITH_ENTRY_GATE } from "../../testing/entry-gates.ts";
-import { entriesInOrder, first, second } from "../../testing/entry-line.ts";
-import { TEST_PROJECT, type TestApplication } from "../../testing/fakes.ts";
+import { entriesInOrder, first, further, second, third } from "../../testing/entry-line.ts";
+import { directoryOf, TEST_PROJECT, type TestApplication } from "../../testing/fakes.ts";
 import {
   leaveStreamsInLine,
   letStreamsEnterTogether,
@@ -33,7 +33,7 @@ describe("a stream that is alone in the line", () => {
     const today = await enterAlone(await leaveStreamsInLine({ streams: [first], project }));
     const shop = await letStreamsEnterTogether({ streams: [first], project });
     expect(await enterAlone(shop)).toEqual(today);
-    expect((await readStanding(shop.app)).standing).toEqual([]);
+    expect(await readStanding(shop.app)).toMatchObject({ stage: "entering", standing: [first] });
     expect(shop.putOn).toEqual([]);
   });
 
@@ -87,19 +87,41 @@ describe("a stream that is alone in the line", () => {
     expect((await statusOf(app, second)).status).toBe("integrating");
     app.world.onGate = () => ({ kind: "passed" });
     await shop.goOn();
-    expect(await readStanding(app)).toMatchObject({ stage: "closed", standing: [first, second] });
+    expect(await readStanding(app)).toMatchObject({ stage: "entering", standing: [first, second] });
     expect(putWhole).toEqual([first]);
   });
 
-  it.each([
-    { where: "the record lets only one enter at a time", batch: { nextMayHave: 1 } },
-    { where: "nothing is kept of a batch", batch: undefined },
-  ])("goes on so, one after the other, while $where", async ({ batch }) => {
+  it("goes on so, one after the other, while nothing is kept of a batch", async () => {
     const shop = await leaveStreamsInLine();
-    if (batch) await keepByHand(shop.app, batch);
     await shop.goOn();
     expect(entriesInOrder(shop.app)).toEqual(THREE);
     expect(shop.putOn).toEqual([]);
-    expect((await readKnown(shop.app)) === undefined).toBe(batch === undefined);
+    expect(await readKnown(shop.app)).toBeUndefined();
+  });
+
+  it.each([
+    { record: "the record of a batch", isBatchKept: true, roundsAsked: 1 },
+    { record: "no such record", isBatchKept: false, roundsAsked: 0 },
+  ])(
+    "owes a round when no check at the remote passed its files, in a project with $record: $roundsAsked",
+    async ({ isBatchKept, roundsAsked }) => {
+      const shop = await leaveStreamsInLine({ streams: [first], project: TEST_PROJECT });
+      const { app, checks } = shop;
+      if (isBatchKept) await keepByHand(app, {});
+      await shop.goOn({ ...app, projects: directoryOf(PROJECT_CHECKED_ONCE_WHOLE) });
+      expect(entriesInOrder(app)).toEqual([first]);
+      expect(checks.judged).toHaveLength(roundsAsked);
+    },
+  );
+
+  it("lets two enter together after one entered alone", async () => {
+    const shop = await leaveStreamsInLine({ streams: [first, second, third, further] });
+    await keepByHand(shop.app, { nextMayHave: 1 });
+    await shop.goOn();
+    expect(entriesInOrder(shop.app)).toEqual([first, further]);
+    const entry = (await historyOf(shop.app, second)).find(({ body }) => body.type === "StreamMerged");
+    expect(entry?.body).toMatchObject({ enteredWith: [third] });
+    expect(await readKnown(shop.app)).toMatchObject({ nextMayHave: 3 });
+    expect(await readStanding(shop.app)).toMatchObject({ stage: "entering", standing: [further] });
   });
 });

@@ -2,6 +2,7 @@ import {
   type Answer,
   areBothRoundsAwaited,
   type CommitId,
+  type GateOutcome,
   type IntegrationOutcome,
   type StreamId,
 } from "@boros/kernel";
@@ -43,13 +44,20 @@ type HeadToEnter = {
   readonly isRemoteAskedBeside?: boolean;
 };
 
+export function refuseHeadNotSealedByBoros(
+  stream: StreamId,
+  { head, history }: Pick<HeadToEnter, "head" | "history">,
+): void {
+  if (!isSealedByBoros(history, head)) throw sayNotSealedByBoros(stream, head);
+}
+
 async function putSealedHeadOnTrunk(
   { workspaces }: Pick<Application, "workspaces">,
   project: ProjectConfig,
   stream: StreamId,
   { head, history, isRemoteAskedBeside }: HeadToEnter,
 ): Promise<PutOnTrunkOutcome> {
-  if (!isSealedByBoros(history, head)) throw sayNotSealedByBoros(stream, head);
+  refuseHeadNotSealedByBoros(stream, { head, history });
   const standing = await workspaces.putOnTopOfTrunk(project, stream, head);
   if (standing.kind === "rebased" && standing.onto === undefined)
     throw sayNotSealedByBoros(stream, standing.head);
@@ -73,38 +81,53 @@ export async function answerBeforeLastGates(
   return standing.kind === "on_top" ? { kind: "gates_next" } : standing;
 }
 
-export async function carryOutEntryGates(
-  app: Pick<Application, "store" | "workspaces" | "gates" | "troubles">,
-  project: ProjectConfig,
+export async function readHeadForUnheldGates(
+  app: Pick<Application, "store" | "gates">,
   { stream, id }: PendingEffect,
-): Promise<Answer> {
-  const gates = listUnheldGates(project).map(({ name }) => name);
-  if (gates.length === 0) return { type: "ReportGates", outcome: { kind: "passed", gates } };
-  const ref = { stream, id };
+): Promise<HeadToEnter> {
   // why: forgetting takes away the mark of a round that was told to stop, so the log is read after it; held by "never starts them for a stream that is told to stop while its round is made ready"
-  await app.gates.forgetRound(ref);
+  await app.gates.forgetRound({ stream, id });
   const history = await readHistory(app, stream);
   const state = stateOf(history);
   const isRemoteAskedBeside = areBothRoundsAwaited(state);
   if (state.status !== "proving" && !isRemoteAskedBeside)
     throw new Error(`The stream ${stream} no longer waits for its last gates before the trunk.`);
-  const { head: commit } = state;
-  const toEnter = { head: commit, history, isRemoteAskedBeside };
+  return { head: state.head, history, isRemoteAskedBeside };
+}
+
+export async function judgeHeadByUnheldGates(
+  app: Pick<Application, "workspaces" | "gates">,
+  project: ProjectConfig,
+  { stream, id }: PendingEffect,
+  commit: CommitId,
+): Promise<GateOutcome> {
+  const path = await app.workspaces.export(project, stream, commit);
+  const request = requestUnheldGatesInCopy(project, { ref: { stream, id }, workspace: { stream, path } });
+  const ending = await app.gates.runRound(request);
+  if (ending.kind !== "passed") return withCertainty(ending, request.gates);
+  return { kind: "passed", commit, gates: listUnheldGates(project).map(({ name }) => name) };
+}
+
+export async function carryOutEntryGates(
+  app: Pick<Application, "store" | "workspaces" | "gates" | "troubles">,
+  project: ProjectConfig,
+  pending: PendingEffect,
+): Promise<Answer> {
+  const { stream } = pending;
+  if (listUnheldGates(project).length === 0)
+    return { type: "ReportGates", outcome: { kind: "passed", gates: [] } };
+  const toEnter = await readHeadForUnheldGates(app, pending);
   const standing = await putSealedHeadOnTrunk(app, project, stream, toEnter);
   if (standing.kind === "in_trunk") return { type: "ReportGates", outcome: { kind: "passed", gates: [] } };
   if (standing.kind !== "on_top") return { type: "ReportIntegration", outcome: standing };
-  const path = await app.workspaces.export(project, stream, commit);
-  const request = requestUnheldGatesInCopy(project, { ref, workspace: { stream, path } });
-  const ending = await app.gates.runRound(request);
-  if (ending.kind === "passed") return { type: "ReportGates", outcome: { kind: "passed", commit, gates } };
-  const answered = withCertainty(ending, request.gates);
+  const answered = await judgeHeadByUnheldGates(app, project, pending, toEnter.head);
   const outcome =
     answered.kind === "failed"
       ? await nameStepsThatWroteRefusedLines(
           app,
           project,
           stream,
-          { judged: commit, history: await readHistory(app, stream) },
+          { judged: toEnter.head, history: await readHistory(app, stream) },
           answered,
         )
       : answered;

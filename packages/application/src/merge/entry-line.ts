@@ -1,5 +1,6 @@
 import {
   chooseNextOfEntryBatch,
+  type EntryBatch,
   type EntryLine,
   InstantSchema,
   type KnownOfEntryBatch,
@@ -57,6 +58,33 @@ export async function recordThatIntegrationBegan(
   if (isPartOfIntegration(pending)) await tx.postponeEffect(pending.id, BEGUN_AND_DUE_AT_ONCE);
 }
 
+export async function listWorkOfIntegrations(
+  tx: Pick<WorkTransaction, "pendingEffects">,
+  streams: EntryBatch["standing"],
+): Promise<PendingEffect[]> {
+  const pending = await tx.pendingEffects();
+  return streams.flatMap(({ stream }) =>
+    pending.filter((each) => each.stream === stream && isPartOfIntegration(each)),
+  );
+}
+
+export async function forgetThatIntegrationsBegan(
+  tx: Pick<WorkTransaction, "pendingEffects" | "postponeEffect">,
+  streams: EntryBatch["standing"],
+): Promise<void> {
+  for (const { id } of await listWorkOfIntegrations(tx, streams)) await tx.postponeEffect(id);
+}
+
+export async function endTurnOfStream(
+  tx: Pick<WorkTransaction, "knownOfEntryBatchIn" | "postponeEffect">,
+  { id, origin, stream }: PendingEffect,
+): Promise<void> {
+  const batch = (await tx.knownOfEntryBatchIn(origin))?.batch;
+  const isEntering = batch?.stage === "entering" && batch.standing.some((each) => each.stream === stream);
+  // why: the first of the batch may begin the entry of all before the turn in which the last passed is settled; held by "keeps the last as one that began, when the first began to enter before the turn of the last was settled"
+  await tx.postponeEffect(id, isEntering ? BEGUN_AND_DUE_AT_ONCE : undefined);
+}
+
 export function hasIntegrationBegun(pending: PendingEffect): boolean {
   return isPartOfIntegration(pending) && pending.retryAt !== undefined;
 }
@@ -94,19 +122,6 @@ export async function readEntryLines(
   return lines;
 }
 
-export function doSeveralWaitTogether({ does, known }: Pick<EntryLineByBatch, "does" | "known">): boolean {
-  return does.kind !== "put_on_last" && known.batch.standing.length > 1;
-}
-
-function listStreamsBehind(lines: readonly EntryLineByBatch[]): ReadonlySet<StreamId> {
-  return new Set(
-    lines.flatMap((line) => {
-      const { first, behind } = line.goingOn;
-      return doSeveralWaitTogether(line) ? [first, ...behind] : behind;
-    }),
-  );
-}
-
 export function waitsForTurnInLine(
   pending: PendingEffect,
   behindFirstInLine: ReadonlySet<StreamId>,
@@ -142,7 +157,7 @@ export async function readWhatEntryLineHolds(
   urgent: ReadonlySet<StreamId>,
 ): Promise<HeldByEntryLine> {
   const lines = await readEntryLines(tx, open, pending, urgent);
-  const behind = listStreamsBehind(lines);
+  const behind = new Set(lines.flatMap(({ goingOn }) => goingOn.behind));
   const heldByBatches = findWhatBatchesHold(lines, open, pending, underWay);
   const { waiting: away } = await findStreamsAwayForTrunk(tx, pending);
   const lastRounds = pending.filter(isRoundOfUnheldGates);

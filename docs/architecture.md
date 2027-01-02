@@ -156,7 +156,7 @@ The rows are the order of the folders, from the top.
 | 3    | `recovery`      | What follows a step that keeps failing: the diagnosis, the new plan and the analyst               |
 | 3    | `rounds`        | The runs of no stream, what each is told of the trunk and streams, the brief of an interview      |
 | 4    | `planning`      | The run that plans a request: its brief, its answer and its use case                              |
-| 4    | `queue`         | What a stopped queue of a project needs, the taking up of effects, and the putting of a batch     |
+| 4    | `queue`         | What a stopped queue needs, the taking up of effects, and the putting, judging, entry of a batch  |
 | 4    | `reports`       | What the owner reads: the report, the summary, the notice of an ended stream, the quota           |
 | 4    | `review`        | The run that reviews a change: its brief and its use case                                         |
 | 4    | `runs`          | The run that carries out a step: how its workspace is opened, its answer and its use case         |
@@ -982,7 +982,8 @@ The line of the work loop, of the next wake and of `boros status` goes by the ba
 `readEntryLines`, in `packages/application/src/merge/entry-line.ts`, asks the rule at each reading and writes nothing of its answer; the policy has no number of streams yet, so a record that names none for the next batch bounds it by nothing.
 
 - The one stream that the rule names goes on, and all others of the line are behind it, with what being behind holds and what it does not, as told above.
-  Once a batch of several is closed, its last is behind too: nothing asks for its round yet, so all of it waits, and is looked at again when something of it changes.
+  Once a batch of several is closed, its last is the one that goes on, and is judged for all.
+  Once that batch passed, its first is the one that goes on, and then each next one as the one before it is merged.
 - The positions are in the order of the rule: those that stand, in their order, then those that must enter alone, then the others.
 - A stream that left the batch under way does not start, takes no place once its work here ended, and has no effect carried out until no stream stands in that batch any more, as after it entered or was undone: what it clashed with is not in the trunk before.
   The notice that it is over, and work that was told to end, are carried out all the same, as under a pause, so it is cancelled at once.
@@ -994,7 +995,7 @@ For a project that has such a record, `packages/application/src/queue/put-in-ent
 
 - The stream whose turn it is goes on the head of the last that stands, or on the trunk when it is the first, with `putOwnCommitsOnTopOf`, so nothing of another stream gets into its own commits.
   If it moved, the answer is `rebased`, and the gates of this machine run for it there.
-- It stands once it is in its place and those gates passed for that head. Its next effect then stays pending, as one that did not begin, so a cancel parks the stream at once; nothing is asked at the remote, and the next of the line follows.
+- It stands once it is in its place and those gates passed for that head. Its next effect then stays pending, as one that did not begin, so a cancel parks the stream at once; nothing is asked at the remote about it, and the next of the line follows.
 - The same order is given again right before its gates start and right before it is said to stand, which is how its place is looked at: it changes nothing for one that is in its place.
 - That a stream is about to be put on another is recorded in the transaction that takes its effect up, before the order is given, so a boros that died after the order knows whose branch holds commits of another.
 - One that clashes, or whose gates refuse it for good, is reported as a clash with the trunk or a refusal after a rebase is, and the same transaction records that it left the batch. The next goes on the last that stands.
@@ -1005,7 +1006,39 @@ For a project that has such a record, `packages/application/src/queue/put-in-ent
 - `putOnTopOfTrunk` and `integrate` put a whole branch on the trunk, so they are given only for the one alone.
   When its branch may still hold commits of another stream, its own go to the trunk first.
 
-The log can say already what such an entry leaves, though nothing reports it yet.
+One round judges a closed batch of two streams or more, and `packages/application/src/queue/judge-last-of-batch.ts` asks for it, about the head of the last stream, which holds the work of all.
+
+- The checks at the remote are asked first and the unheld gates after them, each once, one after the other and never beside each other. No other stream of the batch asks for either or is offered to the remote.
+  What the last is given is its head itself, or a new commit with the files of that head when it is asked about again, and a pass is the one of that head only when those are the files that passed.
+- Both passes go to the log of the last stream, as its own rounds do. When the project has neither, nothing is asked.
+  The batch is recorded as passed once the log and the files that are kept say that both passed for that head.
+- The trunk is read from the remote before each of these steps: before the remote is asked, before the unheld gates start, and before the batch is recorded as passed.
+  When it is not under the head of the last any more, the batch is undone, and is gathered again on the new trunk, with no attempt spent.
+- A refusal of either, for certain or not, is reported to no stream, since nobody knows whose work is behind it: no log says it, nothing is asked again, and the trunk is not asked about by itself.
+  The record says that the batch was refused, and what the last waited for stays pending. Its streams then go on one at a time, each judged as in a project with no batch, so the one behind the refusal is refused alone.
+- When a stream of the batch left the line meanwhile, the answer that comes for the old batch is not reported and changes nothing. The round at the remote is not cut short for it, so what the last does next waits for that answer.
+- A check that did not judge and a gate that could not run do to the last stream what they do to one alone. When that parks it, the batch is undone, and the others are gathered without it.
+- A stream that entered alone is recorded as a batch of one that entered, so the next batch may have two.
+
+The streams of a batch that passed enter with one move of the trunk, by `packages/application/src/queue/enter-with-others.ts`, which the turn of the first of them that is not merged yet asks for.
+
+- What each of them still waits for, its checks at the remote or its unheld gates, is answered as passed in one transaction, and the answer names the commit that was judged, the head of the last. All are `integrating` then.
+- In the next transaction all are found still in the line, every integration is recorded as begun, and the batch as entering.
+  Until that transaction a cancel or a park of any of them undoes the batch, as told above; from it on a cancel of any is `too_late`, since the trunk may hold its commit at any moment.
+- The pull request of each is opened, when the project asks for them, as told under "A pull request as the record of a change".
+- The trunk moves once, to the head of the last, with `moveTrunkToLastOfBatch`, which only the first of them orders.
+  A remote that fails is tried again after the pauses of the policy, and meanwhile all stay begun.
+- Each is then merged by `integrate` with its own commit, one after the other in the order of the line, so the log tells the order of entry. That order may move no trunk: it only finds the commit there.
+- When the trunk did not take the head of the last, since it moved from outside or a round is owed, nothing entered: the integrations count as not begun, and the batch is made again, with no attempt spent.
+  The same is done for those not merged yet when one is not found in the trunk, as when someone forced the work out of it.
+  `integrate` fails for a stream on another that the trunk does not hold, so each but the first is looked for in the trunk before it, with `putOwnCommitsOnTopOf` and the commit that it stands on already, which moves nothing.
+- When the first is parked, since its part kept failing, the batch is undone in the same way, and the others go on without it. If the trunk had moved by then, each is found there, and is merged with nothing said of the others.
+  When a later one is parked so, the trunk holds them all, and the next ones are merged; that one is found in the trunk once it is taken up again.
+- The record stays as entering until the last is merged, so it says how many entered, and the next batch may have one more.
+- A stream that was answered so and then goes on alone, as when the batch was undone in between, was judged by no round of its own.
+  So in a project that keeps the record of a batch, one alone enters with `integrate` only when the checks at the remote passed exactly the files of its commit, and otherwise owes a round.
+
+The log says what such an entry leaves.
 `StreamMerged`, and the outcome `merged` of `ReportIntegration`, name in `enteredWith` the other streams that a stream entered with, in the order of the line, and in `trunkMovedTo` the commit that the trunk moved to, when that is not the commit of the stream.
 A stream that enters alone has neither, and `boros history` says both in the line of the entry.
 A stream may stand on another that then leaves, so it can be put elsewhere while its own round waits: a stream that is `reverifying`, whether it waits for the gates of this machine or for the checks at the remote, takes `rebased` and `conflict` under the number it waits on, and so does one that is `checking` for the round that it owes before the trunk.
@@ -2169,6 +2202,10 @@ The trunk still moves by the push of boros, as it does without one.
 - Right before boros asks the trunk to take a verified commit, it takes that commit to the branch of the stream at the remote, `boros/checks/` and the name of the stream, and opens the pull request from there onto the trunk of the remote.
   That push, which is not made when the branch holds that very commit already, starts the workflows of that branch again, and nobody waits for them; the pull request itself starts none.
   The workflow `verify` stands there on the round that the same files passed, as "Checks that run where the remote is" says, so its jobs that judge the tree do not run again.
+
+- Of streams that enter together, all get their pull request before the trunk moves, in the order of the line, and only the commit of the last is taken to the remote.
+  The pull requests of the others are opened from what their branches there already hold, an older commit of the same work, since taking a commit there starts a round.
+  So GitHub shows the last as merged, and each of the others as closed, with its change in the trunk: the trunk never holds the commit that its branch had, and the branch is taken away.
 
 - When the trunk of the remote takes the commit, GitHub sees by itself that the pull request is in, and shows it as merged.
   The branch is taken away from the remote after that, as it is without a pull request.
@@ -3346,7 +3383,6 @@ Everything boros knows is in the store, so the process may be killed and started
   When the project names checks at the remote and they did not pass exactly the files of that commit, as kept for the last stream, it answers `round_owed` and nothing moves.
   A trunk that did not take the commit and is still where it was read makes the order fail, so it is given again and the batch is not undone for it.
   It gives back no workspace: `integrate` then answers `merged` for each of the streams with its own commit and gives its workspace back, in any order, since the trunk holds them all.
-  No use case gives the order yet.
 
 - A git that boros started may still be at work a moment after boros died, beside the boros that took its place.
   So boros gives git no work that goes on for long with a state of its own.

@@ -5,6 +5,7 @@ import { callsIn, everyDeath, mortal } from "../../testing/deaths.ts";
 import { first, kindsInLogOf, second, third } from "../../testing/entry-line.ts";
 import {
   filesOfStreams,
+  keepTrunkFromBeingRead,
   letStreamsEnterTogether,
   readFilesOf,
   readStanding,
@@ -18,6 +19,15 @@ const MOVED = 1;
 const PUT_AND_JUDGED = MOVED + LOOKED_AT_PLACE + CALLS_OF_A_LOCAL_ROUND + LOOKED_AT_PLACE;
 const TAKEN_BACK = 1;
 const NOTICE = 1;
+const TRUNK_NOT_READ = 1;
+
+async function gatherWithoutJudging(
+  asked?: Parameters<typeof letStreamsEnterTogether>[0],
+): Promise<ShopToPut> {
+  const shop = await letStreamsEnterTogether(asked);
+  keepTrunkFromBeingRead(shop.app);
+  return shop;
+}
 
 async function readWhatIsLeft({ app, checks, putWhole }: ShopToPut) {
   const standing = await readStanding(app);
@@ -34,25 +44,25 @@ async function readWhatIsLeft({ app, checks, putWhole }: ShopToPut) {
 const LIVES = [
   {
     what: "three streams are put one on the other",
-    prepare: () => letStreamsEnterTogether(),
-    calls: LOOKED_AT_PLACE + 2 * PUT_AND_JUDGED,
+    prepare: () => gatherWithoutJudging(),
+    calls: LOOKED_AT_PLACE + 2 * PUT_AND_JUDGED + TRUNK_NOT_READ,
     standing: THREE,
   },
   {
     what: "the second clashes and the third goes on the first",
-    prepare: () => letStreamsEnterTogether({ changeSharedFile: [first, second] }),
-    calls: LOOKED_AT_PLACE + MOVED + PUT_AND_JUDGED,
+    prepare: () => gatherWithoutJudging({ changeSharedFile: [first, second] }),
+    calls: LOOKED_AT_PLACE + MOVED + PUT_AND_JUDGED + TRUNK_NOT_READ,
     standing: [first, third],
   },
   {
     what: "the second was cancelled, and the others are put again",
     prepare: async () => {
-      const shop = await letStreamsEnterTogether();
+      const shop = await gatherWithoutJudging();
       await shop.goOn();
       await tell(shop.app, second, { type: "CancelStream" });
       return shop;
     },
-    calls: NOTICE + TAKEN_BACK + 2 * PUT_AND_JUDGED,
+    calls: NOTICE + TAKEN_BACK + 2 * PUT_AND_JUDGED + TRUNK_NOT_READ,
     standing: [third, first],
   },
 ];

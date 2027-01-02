@@ -10,9 +10,10 @@ import {
   type StreamId,
   type StreamState,
 } from "@boros/kernel";
+import { handleCommand, systemCommandMeta } from "../log/handle-command.ts";
 import { openingOf, stateOf } from "../log/history.ts";
 import { type SubjectOfTrouble, saidBy, subjectThatEnded } from "../log/troubles.ts";
-import type { Application, StoredEvent } from "../ports.ts";
+import type { Application, PendingEffect, StoredEvent } from "../ports.ts";
 import type { ProjectConfig } from "../project/project.ts";
 import { recordTextOf } from "./change-text.ts";
 
@@ -21,7 +22,6 @@ export type ChangeRecord = {
   readonly stream: StreamId;
   /** The commit that is about to enter the trunk. */
   readonly commit: CommitId;
-  /** The branch of the remote that holds that commit, and the branch there that the commit enters. */
   readonly head: string;
   readonly base: string;
   readonly title: string;
@@ -40,16 +40,6 @@ export type ChangeRecord = {
  * change before. It says, where the project is read, what entered and why.
  */
 export interface ChangeRecords {
-  /**
-   * Opens the record of a change that is about to enter, from the branch of the remote that holds
-   * its commit onto the branch that it enters, and answers where the record can be seen: the address
-   * of its page as the forge gave it, and the number it has there when it has one. One stream
-   * has one record: asked again for the same stream, as after a crash or when the commit changed,
-   * it finds the one that is open and gives it the title and the text it is asked with. A record
-   * that was closed is opened again when the forge allows that, and otherwise a new one is opened
-   * and the first one is kept, closed, as it was. It fails when the forge refuses or is away, and
-   * whoever asked goes on without the record.
-   */
   open(project: ProjectConfig, record: ChangeRecord): Promise<Place>;
   /**
    * Closes the open record of the stream whose commits the branch `head` of the remote holds, with
@@ -72,35 +62,26 @@ export function offeredBranchOf(stream: StreamId): string {
   return `${OFFERED_PREFIX}${stream}`;
 }
 
+type ChangeAboutToEnter = Pick<PendingEffect, "stream" | "origin"> & {
+  readonly head: CommitId;
+  readonly isTakenToRemote: boolean;
+};
+
 /** What the troubles of the record of a stream are told under, from its opening to its closing. */
 function subjectOfRecordAtForge(stream: StreamId): SubjectOfTrouble {
   return subjectThatEnded(`the record of the stream ${stream} at the forge`);
 }
 
-/**
- * Records at the forge the change that a stream is about to take into the trunk, for a project
- * that asks for it. The verified commit is taken to the branch of the stream at the remote, and
- * the record is opened from there onto the trunk of the remote. When the trunk then takes that
- * commit, the forge sees for itself that the change is in.
- *
- * Nothing waits for the record and nothing depends on it. A remote or a forge that fails is said
- * as a trouble, and the stream goes on to the trunk all the same.
- *
- * It answers where the record is seen, for the log to keep: the forge is not taken on trust, and a
- * place that is no address of the web is said as a trouble and answered as none. Nothing, too,
- * when there is no record.
- */
-export async function recordChange(
+async function recordChange(
   app: Pick<Application, "store" | "workspaces" | "records" | "troubles">,
   project: ProjectConfig,
-  stream: StreamId,
-  verified: CommitId,
+  { stream, head: verified, isTakenToRemote }: ChangeAboutToEnter,
 ): Promise<Place | undefined> {
   if (project.pullRequests === undefined) return undefined;
   const history = await app.store.transaction((tx) => tx.eventsOf(stream));
   const subject = subjectOfRecordAtForge(stream);
   try {
-    await app.workspaces.offer(project, stream, verified);
+    if (isTakenToRemote) await app.workspaces.offer(project, stream, verified);
     const answered = await app.records.open(project, {
       stream,
       commit: verified,
@@ -125,6 +106,19 @@ export async function recordChange(
     ]);
     return undefined;
   }
+}
+
+export async function recordChangeAndKeepPlace(
+  app: Application,
+  project: ProjectConfig,
+  change: ChangeAboutToEnter,
+): Promise<void> {
+  const record = await recordChange(app, project, change);
+  if (record === undefined) return;
+  const meta = systemCommandMeta(app, change.origin);
+  await app.store.transaction((tx) =>
+    handleCommand(app, tx, meta, change.stream, { type: "RecordChange", record }),
+  );
 }
 
 /** What every sentence that closes a record starts with: the record says what will not happen. */
