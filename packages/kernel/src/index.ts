@@ -194,6 +194,7 @@ export {
   isSameSharedCause,
   type SharedCause,
 } from "./scheduling/shared-cause.ts";
+export * from "./scheduling/stuck-jobs.ts";
 export { isTrunkSuspected, type RemoteRefusal } from "./scheduling/suspected-trunk.ts";
 export { findUrgentStreams } from "./scheduling/urgent-streams.ts";
 export { findCommitKeptForAuthorization, isWaitingForOwner } from "./scheduling/waits-for-owner.ts";

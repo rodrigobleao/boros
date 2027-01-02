@@ -1,6 +1,5 @@
 import type { FakeAnswer } from "./fake-github.ts";
-import { checksOf, RUNS, type Run, run, type Said, SUITES } from "./judging.ts";
-import type { Stage } from "./shop.ts";
+import { checksOf, RUNS, type Run, run, type Said, type StageOfChecks, SUITES } from "./judging.ts";
 
 export type ListedSuite = {
   readonly id: number;
@@ -33,7 +32,7 @@ export type Moment = { readonly suites: readonly ListedSuite[]; readonly runs: r
 const NOTHING_LISTED: Moment = { suites: [], runs: [] };
 
 export function trunkChecksOf(
-  stage: Stage,
+  stage: StageOfChecks,
   moments: readonly Moment[],
   more: Record<string, FakeAnswer> = {},
   said: Said & { readonly momentLasts?: "until a wait" | "for one listing" } = {},

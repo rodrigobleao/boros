@@ -1052,6 +1052,7 @@ The round of a stream that enters the trunk, whose purpose is `integration`, is 
 Of the line that rule sends the first alone, and none while a job of a round already sent waits for a machine at the forge, or while a round just sent has no job listed.
 A round whose jobs are still not listed three minutes after it was sent, or that the clock says was sent later than now, holds back no other, so a push that the forge ignored does not stop the line; and when the forge cannot say what waits, the first is sent.
 A round at the forge is never cancelled to make room: the rule has no such answer.
+Which waiting jobs are stuck, and not in a line behind others, is the rule of `tellStuckJobsAfterLook`, in `packages/kernel/src/scheduling/stuck-jobs.ts`, told by looks at the forge and by no clock: a job is stuck when it waited and no job that boros asked ran at three looks in a row, and a look in which one ran, or that the forge could not answer, starts the row of every job again; nothing uses that rule yet.
 `readLineOfRounds`, in `packages/application/src/sending/line-of-rounds.ts`, reads that line of one project from the store, in one transaction: the `AwaitChecks` that wait, the logs of their streams and the record of refused trunks give the rounds that wait to be sent, in the order of the rule, and the ones that were sent and are awaited, so a boros that died and started again reads the same line.
 A round that waits for a refused trunk is left out until it goes on, so it holds no other back, and one that was sent stays among the awaited for as long as its effect waits, whatever became of its stream, unless the log says that it is told stuck.
 One that waits for its next try after a failure, or after a read that the forge did not answer, is left out too, until fifteen seconds before that try, which is as long as a round that waits its turn is put off: the store keeps one instant for both, so the reader tells them apart by how far it is.
@@ -1851,9 +1852,22 @@ A check has two times, both under `checks` in the project file, so that the queu
 Only the status `in_progress` says that a check started, since GitHub may give a moment of start to a run that is still queued.
 A check in progress of which GitHub gives no such moment is counted from the first look that found it in progress.
 A check that boros had run again is counted from the start of its new run, and is one that is not started, from when that run was asked for, until GitHub lists it.
-While no check is past its time the wait goes on, also when another refused the work.
+While no check is past its time the wait goes on, also when another refused the work, unless a stuck job cannot be run again, as told below.
 Once one is, a check that refused the work is answered first, then one past its time since its start, and last one that was never started.
 The boros after one that died counts anew what is counted from a look, and not what is counted from a start that the forge says.
+
+Whoever asks `judge` may hand in a question of its own, `findStuckJobs`, and then a job that waits is not always waited for until its time to be started is over.
+At each reading of the checks the adapter tells that question what the jobs of the commit do, in the words of `readJobsOfCommit`, and it answers the ids of the waiting jobs that are stuck, which may be none: the adapter never decides by itself that a job is stuck.
+Nothing hands in that question yet.
+A job called stuck is run again by the same call, and within the same `reruns`, as a check that ended without judging the work, told under "A check that did not judge the work" below, and the wait goes on with its new run.
+Jobs are run again one at a time: the first by name first, and the next one only once the new run of the one before ended, while a new run that is stuck itself is run again before any other.
+No job is run again while the forge has not listed the new run that was asked for last, once a check is past its time, or once the wait was given up.
+The new run has both times of its own, and the one to be started is counted from when the run was asked for, also once the forge lists it.
+How many times a stuck job was run is counted from the runs of it that the forge lists, in its own workflow run, so a boros that died counts the same when it asks again.
+With no run left, or when the forge will not run it, the wait ends as for a check that was never started: a check that refused the work is answered first, and otherwise the judgement fails and says which job was stuck and what the forge said.
+A run that is still listed as `queued` counts no more, for such a judgement and for `readJobsOfCommit`, once the same workflow run lists a newer run of the same name; two checks of one name in different workflow runs are two checks.
+What the question throws ends the wait as it is, so a wait that is given up inside it is told as one.
+Without the question, and for a trunk, whose question `judgeTrunk` takes none, every listed run is waited for as before.
 
 A reading of the checks that GitHub gave no answer, as "A read of the forge that brings no answer" below counts them, is read again at the next poll and is no failure of the effect that waits.
 After 20 such readings in a row the question ends with the error of the last one, and boros keeps the wait and asks again after a pause, as told there; the silence counts from the end of those 20, about five minutes after it began, and a few more when each read runs out of time.
@@ -3573,9 +3587,10 @@ These ports each have one contract suite, which the adapter and the fake of the 
   It answers at once, starts nothing and changes nothing at the forge, so it may be asked any number of times.
   When the forge gives no answer, refuses the call or answers something that cannot be read, the question fails, and never says that none waits or that none runs.
   Its part `describeChecksWhoseReadingsFail` holds that a forge that gives no answer fails each of the three questions with `ForgeGaveNoAnswer`, starts nothing over, and is answered once it is back, and that one that lists the checks and does not hand over what a check printed does the same to a judgement that needs it.
-  At GitHub a job waits for a machine when its check run is `queued`, also when it is a new run of a job that had ended, and one that waits for something else, such as an approval, does not.
+  At GitHub a job waits for a machine when its check run is `queued`, also when it is a new run of a job that had ended, and one that waits for something else, such as an approval, or that a newer run of it replaced, does not.
   A job runs there when its check run is `in_progress`, and one that ended, or that waits for something else, is counted in neither.
   The line of rounds asks it, as told under `sendChecksInOrder`, and looks only at whether a job waits: nothing uses the ids, the names and the count yet.
+  Its part `describeStuckJobs` holds what `judge` does with the jobs that whoever asks calls stuck: one whose new run ends well passes, one never called stuck is not run again, and one with no run left fails by its name.
 
 - what is under way: `describeUnderWay`
 

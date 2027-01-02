@@ -28,7 +28,7 @@ import {
   sortFailedRunsByLog,
   tellFirstRunThatRefusedNothing,
 } from "./failed-runs.ts";
-import { fetchJobsOfCommit } from "./jobs-of-commit.ts";
+import { fetchJobsOfCommit, tellWhatJobsDo } from "./jobs-of-commit.ts";
 import {
   ENDED_FOR_TIME_CONCLUSION,
   NOT_JUDGED,
@@ -42,7 +42,8 @@ import {
   nameUnendedChecks,
   whereOf,
 } from "./refusal-words.ts";
-import { askForRerunUnlessGivenUp } from "./rerun.ts";
+import { askForRerunWithinReruns } from "./rerun.ts";
+import { listRunsThatCount, runStuckJobAgain } from "./stuck-jobs.ts";
 import { type AnsweringChecks, fetchAnsweringChecks } from "./trunk-checks.ts";
 
 /** How often GitHub is asked whether the checks of a commit have ended. */
@@ -123,6 +124,7 @@ type Look = MomentsOfJudgement & {
   readonly isGivenUp: IsWaitGivenUp | undefined;
   readonly firstEveryEndedMs: Map<number, number>;
   readonly answering: AnsweringChecks;
+  readonly stuckJobs: readonly string[] | undefined;
 };
 
 export class GitHubChecks implements RemoteChecks {
@@ -185,21 +187,22 @@ export class GitHubChecks implements RemoteChecks {
     if (!first) return { kind: "passed", ...(standsOn === undefined ? {} : { standsOn }) };
     const ran = every.filter((run) => run.name === first.name && run.conclusion !== "skipped").length;
     const told = `the check ${first.name} ended as ${first.conclusion}. Times it was run: ${ran}.${whereOf(first)}`;
-    if (ran > asked.reruns) throw notJudged(commit, told);
-    const { refusedAs } = await askForRerunUnlessGivenUp(look, first.id);
-    if (refusedAs !== undefined) throw notJudged(commit, `${told} It was not run again: ${refusedAs}`);
-    look.rerunAskedMs.set(first.id, look.nowMs);
+    const whyNotRunAgain = await askForRerunWithinReruns(look, { job: first.id, timesRun: ran, told });
+    if (whyNotRunAgain !== undefined) throw notJudged(commit, whyNotRunAgain);
     return undefined;
   }
 
   private async look(look: Look): Promise<TrunkJudgement | undefined> {
     const { reach, commit, answering } = look;
     const { repository, timeoutMinutes, startTimeoutMinutes } = look.asked;
-    const runs = answeringRunOfEachCheck(answering.every);
+    const counting = listRunsThatCount(look);
+    const runs = answeringRunOfEachCheck(counting);
     const unended = runs.filter((run) => run.status !== "completed" || look.rerunAskedMs.has(run.id));
-    const awaited = unended.map((run) => findAwaitedCheck(look, answering.every, run));
+    const awaited = unended.map((run) => findAwaitedCheck(look, counting, run));
     const { endless, neverStarted } = findChecksPastTheirTime(awaited, look.asked, look.nowMs);
-    if (unended.length > 0 && endless.length === 0 && neverStarted.length === 0) return undefined;
+    const isInTime = unended.length > 0 && endless.length === 0 && neverStarted.length === 0;
+    const whyNotRunAgain = isInTime ? await runStuckJobAgain(look) : undefined;
+    if (isInTime && whyNotRunAgain === undefined) return undefined;
     const unpassed = runs.filter((run) => run.status === "completed" && !PASSING.has(run.conclusion ?? ""));
     const dropped = unpassed.filter((run) => NOT_JUDGED.has(run.conclusion ?? ""));
     const failed = certainChecksFirst(
@@ -234,10 +237,11 @@ export class GitHubChecks implements RemoteChecks {
       return outcomeOfEndlessCheck(slow, { asked: look.asked, closing, didEveryOtherCheckPass });
     }
     const [unstarted] = neverStarted;
-    if (unstarted) {
-      const told = `the check ${unstarted.name} was not started in ${startTimeoutMinutes} minutes.`;
-      throw undecided.unanswered[0]?.log.silence ?? notJudged(commit, `${told}${whereOf(unstarted)}`);
-    }
+    const whyNotStarted = unstarted
+      ? `the check ${unstarted.name} was not started in ${startTimeoutMinutes} minutes.${whereOf(unstarted)}`
+      : whyNotRunAgain;
+    if (whyNotStarted !== undefined)
+      throw undecided.unanswered[0]?.log.silence ?? notJudged(commit, whyNotStarted);
     if (runs.length === 0) return undefined;
     return this.settle(look, answering, dropped, undecided);
   }
@@ -246,7 +250,7 @@ export class GitHubChecks implements RemoteChecks {
     return this.judgeChecksOf(undefined, asked);
   }
 
-  judgeTrunk(...asked: QuestionToChecks): Promise<TrunkJudgement> {
+  judgeTrunk(...asked: Parameters<RemoteChecks["judgeTrunk"]>): Promise<TrunkJudgement> {
     const [{ remote, trunk }] = asked;
     return this.judgeChecksOf(remote?.branch ?? trunk, asked);
   }
@@ -258,7 +262,7 @@ export class GitHubChecks implements RemoteChecks {
 
   private async judgeChecksOf(
     trunkBranch: string | undefined,
-    [project, commit, isGivenUp, hearAnsweredLook]: QuestionToChecks,
+    [project, commit, isGivenUp, hearAnsweredLook, findStuckJobs]: QuestionToChecks,
   ): Promise<TrunkJudgement> {
     const asked = findChecksNamedBy(project);
     const started = this.now();
@@ -278,7 +282,8 @@ export class GitHubChecks implements RemoteChecks {
         const asking = { reach, asked, commit, ...kept, nowMs, waitedMs: nowMs - started };
         return { ...asking, answering: await fetchAnsweringChecks(asking) };
       });
-      const outcome = look && (await this.look(look));
+      const stuckJobs = look && (await findStuckJobs?.(tellWhatJobsDo(look.answering.every)));
+      const outcome = look && (await this.look({ ...look, stuckJobs }));
       if (look) await hearAnsweredLook?.();
       if (outcome) return outcome;
       await this.pause(POLL_MS);

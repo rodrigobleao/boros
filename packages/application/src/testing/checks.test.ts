@@ -32,6 +32,7 @@ describeRemoteChecks("the checks in memory", () => {
     },
     failNextReadings: (readings) => checks.failNextReadings(readings),
     withholdWhatChecksPrinted: (isWithheld) => checks.withholdWhatChecksPrinted(isWithheld),
+    startedOver: () => checks.ranAgain.length,
   };
 });
 

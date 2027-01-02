@@ -30,6 +30,7 @@ function stateAtGitHub({ check, madeMs }: ListedRun, nowMs: number) {
     case "not-judged":
       return said("completed", "cancelled");
     case "never-starts":
+    case "ends-well-when-run-again":
       return said("queued", null);
     case "starts-late":
       if (nowMs < startedMs) return said("queued", null);
@@ -51,6 +52,10 @@ function listRunAsGitHubDoes(listed: ListedRun, nowMs: number) {
     html_url: `https://github.com/${REPOSITORY}/runs/${id}`,
     check_suite: { id: suite },
   };
+}
+
+function tellCheckOfNewRun(check: RanCheck): RanCheck {
+  return check.kind === "ends-well-when-run-again" ? { kind: "ended-well", name: check.name } : check;
 }
 
 function endChecksThatRefuseLater(listed: readonly ListedRun[]): void {
@@ -100,7 +105,7 @@ describeRemoteChecks("the checks that GitHub runs on a commit", async () => {
     }
     const job = jobs.get(Number(RERUN.exec(call.path)?.[1]));
     if (call.method !== "POST" || !job) return answers.get(call.path);
-    ran(job.listed, job.check, job.suite);
+    ran(job.listed, tellCheckOfNewRun(job.check), job.suite);
     return { status: 201, body: {} };
   };
   let commits = 0;

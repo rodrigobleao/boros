@@ -30,12 +30,15 @@ export type JobsOfCommit =
 
 export type HearAnsweredLook = () => Awaitable<void>;
 
+export type FindStuckJobs = (jobs: JobsOfCommit) => Awaitable<readonly string[]>;
+
 export interface RemoteChecks {
   judge(
     project: ProjectConfig,
     commit: CommitId,
     isGivenUp?: IsWaitGivenUp,
     hearAnsweredLook?: HearAnsweredLook,
+    findStuckJobs?: FindStuckJobs,
   ): Promise<GateOutcome>;
 
   judgeTrunk(

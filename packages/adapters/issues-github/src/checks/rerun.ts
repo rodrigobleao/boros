@@ -7,7 +7,15 @@ type AskingForRerun = {
   readonly isGivenUp: IsWaitGivenUp | undefined;
 };
 
-export async function askForRerunUnlessGivenUp(
+export type LookThatMayRunAgain = AskingForRerun & {
+  readonly asked: { readonly reruns: number };
+  readonly nowMs: number;
+  readonly rerunAskedMs: Map<number, number>;
+};
+
+type JobToRunAgain = { readonly job: number; readonly timesRun: number; readonly told: string };
+
+async function askForRerunUnlessGivenUp(
   { reach, asked, isGivenUp }: AskingForRerun,
   job: number,
 ): Promise<{ readonly refusedAs?: string }> {
@@ -16,4 +24,15 @@ export async function askForRerunUnlessGivenUp(
   const path = `/repos/${asked.repository}/actions/jobs/${job}/rerun`;
   const again = await attemptWithoutReadingAnswer(reach, "POST", path);
   return again.kind === "refused" ? { refusedAs: again.failure.message } : {};
+}
+
+export async function askForRerunWithinReruns(
+  look: LookThatMayRunAgain,
+  { job, timesRun, told }: JobToRunAgain,
+): Promise<string | undefined> {
+  if (timesRun > look.asked.reruns) return told;
+  const { refusedAs } = await askForRerunUnlessGivenUp(look, job);
+  if (refusedAs !== undefined) return `${told} It was not run again: ${refusedAs}`;
+  look.rerunAskedMs.set(job, look.nowMs);
+  return undefined;
 }

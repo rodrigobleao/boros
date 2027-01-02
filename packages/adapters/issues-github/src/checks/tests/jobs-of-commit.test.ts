@@ -106,6 +106,26 @@ describe("what the jobs of a commit do now, asked of GitHub", () => {
     expect(waitsAgain).toMatchObject({ waiting: [{ id: "9", name: "lint" }] });
   });
 
+  it("is the new run alone when the run that it replaced is still listed as queued", async () => {
+    const replaced = run("lint", "queued", null, 1);
+    const waitsAgain = { kind: "job_waits", waiting: [{ id: "9", name: "lint" }], running: 0 };
+    expect(await readJobsListedAs([replaced, run("lint", "queued", null, 9)])).toStrictEqual(waitsAgain);
+    expect(await readJobsListedAs([run("lint", "in_progress", null, 9), replaced])).toStrictEqual({
+      kind: "no_job_waits",
+      running: 1,
+    });
+  });
+
+  it("is two jobs when two that are queued have one name in two workflows", async () => {
+    const inWorkflow = (suite: number, id: number) => ({
+      ...run("lint", "queued", null, id),
+      check_suite: { id: suite },
+    });
+    expect(await readJobsListedAs([inWorkflow(1, 1), inWorkflow(2, 9)])).toMatchObject({
+      waiting: [{ id: "1" }, { id: "9" }],
+    });
+  });
+
   it.each(["waiting", "pending", "requested"])(
     "is that none waits for a machine and none runs when one is %s, which is to wait for something else",
     async (status) => {

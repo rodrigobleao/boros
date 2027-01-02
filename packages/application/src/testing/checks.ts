@@ -3,6 +3,7 @@ import { clipTo } from "../agent/ask-runtime.ts";
 import type { IsWaitGivenUp } from "../agent/closing.ts";
 import { shareDetailAmongRefusingChecks } from "../gates/refusing-checks.ts";
 import {
+  type FindStuckJobs,
   ForgeGaveNoAnswer,
   type HearAnsweredLook,
   type JobsOfCommit,
@@ -11,6 +12,7 @@ import {
 } from "../gates/remote-checks.ts";
 import { tellUnnoticedChanges } from "../gates/unnoticed-changes.ts";
 import type { ProjectConfig } from "../project/project.ts";
+import { type ListedJob, runStuckJobsAgain } from "./stuck-jobs-run-again.ts";
 
 export type RanCheck =
   | { readonly kind: "ended-well"; readonly name: string }
@@ -19,6 +21,7 @@ export type RanCheck =
   | { readonly kind: "never-ends"; readonly name: string }
   | { readonly kind: "starts-late"; readonly name: string }
   | { readonly kind: "never-starts"; readonly name: string }
+  | { readonly kind: "ends-well-when-run-again"; readonly name: string }
   | { readonly kind: "not-judged"; readonly name: string };
 
 const CHECKS_UNENDED_AT_FIRST_LOOK: ReadonlySet<RanCheck["kind"]> = new Set([
@@ -26,6 +29,7 @@ const CHECKS_UNENDED_AT_FIRST_LOOK: ReadonlySet<RanCheck["kind"]> = new Set([
   "never-ends",
   "starts-late",
   "never-starts",
+  "ends-well-when-run-again",
 ]);
 
 /** The error of a commit that nothing judged, in the words that the adapter starts it with. */
@@ -53,6 +57,7 @@ function didCheckPass({ kind }: RanCheck): boolean {
 function tellWhatJobDoes({ kind }: RanCheck, wasJudged: boolean): "waits" | "runs" | "ended" {
   switch (kind) {
     case "never-starts":
+    case "ends-well-when-run-again":
       return "waits";
     case "starts-late":
       return wasJudged ? "ended" : "waits";
@@ -73,11 +78,13 @@ export function tellOneJobWaitsBehindRunning(commit: CommitId): JobsOfCommit {
   return { kind: "job_waits", waiting: [{ id: `verify of ${commit}`, name: "verify" }], running: 1 };
 }
 
+function isNeverStarted({ kind }: RanCheck): boolean {
+  return kind === "never-starts" || kind === "ends-well-when-run-again";
+}
+
 function nameChecksWithoutEnd(checks: readonly RanCheck[]): string[] {
-  const namesOf = (kind: RanCheck["kind"]) =>
-    checks.filter((check) => check.kind === kind).map((check) => check.name);
-  const endless = namesOf("never-ends");
-  const unstarted = namesOf("never-starts");
+  const endless = checks.filter(({ kind }) => kind === "never-ends").map(({ name }) => name);
+  const unstarted = checks.filter(isNeverStarted).map(({ name }) => name);
   return [
     ...(endless.length === 0 ? [] : [`These checks never ended: ${endless.join(", ")}.`]),
     ...(unstarted.length === 0 ? [] : [`These checks had not ended: ${unstarted.join(", ")}.`]),
@@ -93,6 +100,7 @@ export function tellOutcomeOfRanChecks(
   commit: CommitId,
   checks: readonly RanCheck[],
   asked?: ProjectConfig["checks"],
+  whyNotRunAgain?: string,
 ): GateOutcome {
   if (checks.length === 0) throw notJudged(commit, "no check was started for it.");
   // The adapter reads the checks in the order of their names, so the one named is the first by name.
@@ -121,14 +129,13 @@ export function tellOutcomeOfRanChecks(
     const detail = `The check ${endless.name} never ended.`;
     return { kind: "failed", gate: gateOf(endless), detail, ...unnoticed };
   }
-  const unstarted = named.find((check) => check.kind === "never-starts");
+  if (whyNotRunAgain !== undefined) throw notJudged(commit, whyNotRunAgain);
+  const unstarted = named.find(isNeverStarted);
   if (unstarted) throw notJudged(commit, `the check ${unstarted.name} was never started.`);
   const dropped = named.find((check) => check.kind === "not-judged");
   if (dropped) throw notJudged(commit, `the check ${dropped.name} was ended before it judged the work.`);
   return { kind: "passed" };
 }
-
-type ListedJob = { readonly id: string; readonly check: RanCheck };
 
 /** Checks at a remote that exist only in memory: they say what a test tells them to, and write down what they were asked. */
 export class FakeChecks implements RemoteChecks {
@@ -139,6 +146,7 @@ export class FakeChecks implements RemoteChecks {
   earlierRunOfTrunk: (commit: CommitId) => Place | undefined = () => undefined;
   readonly askedForJobs: CommitId[] = [];
   onJobs: (commit: CommitId) => JobsOfCommit | undefined = () => undefined;
+  readonly ranAgain: string[] = [];
   private readonly runs = new Map<CommitId, readonly ListedJob[]>();
   private jobsListed = 0;
   /** How many of the next questions are to be held, and the way to let each held one go. */
@@ -149,11 +157,15 @@ export class FakeChecks implements RemoteChecks {
 
   /** The remote ran these checks on a commit, none at all when the list is empty. */
   ran(commit: CommitId, checks: readonly RanCheck[]): void {
-    const listed = checks.map((check) => {
-      this.jobsListed += 1;
-      return { id: `job-${this.jobsListed}`, check };
-    });
-    this.runs.set(commit, listed);
+    this.runs.set(
+      commit,
+      checks.map((check) => this.listNewRun(check, 1)),
+    );
+  }
+
+  private listNewRun(check: RanCheck, timesRun: number): ListedJob {
+    this.jobsListed += 1;
+    return { id: `job-${this.jobsListed}`, check, timesRun };
   }
 
   /**
@@ -181,9 +193,11 @@ export class FakeChecks implements RemoteChecks {
   async judge(
     project: ProjectConfig,
     commit: CommitId,
-    _isGivenUp?: IsWaitGivenUp,
+    isGivenUp?: IsWaitGivenUp,
     hearAnsweredLook?: HearAnsweredLook,
+    findStuckJobs?: FindStuckJobs,
   ): Promise<GateOutcome> {
+    const wasJudged = this.judged.includes(commit);
     this.judged.push(commit);
     const letGo = this.holdQuestionIfAsked();
     const runsOn = this.runs.get(commit)?.some(({ check }) => CHECKS_UNENDED_AT_FIRST_LOOK.has(check.kind));
@@ -192,13 +206,37 @@ export class FakeChecks implements RemoteChecks {
     await letGo;
     if (neverAnswers()) throw remoteGaveNoAnswer(commit);
     this.readingsToFail = 0;
+    const whyNotRunAgain =
+      findStuckJobs &&
+      (await runStuckJobsAgain({
+        findStuckJobs,
+        reruns: project.checks?.reruns ?? 0,
+        isGivenUp,
+        listJobs: () => this.runs.get(commit) ?? [],
+        tellWhatJobsDo: (isFirstReading) => this.tellWhatJobsDo(commit, wasJudged || !isFirstReading),
+        runJobAgain: (job) => this.runJobAgain(commit, job),
+      }));
     const checks = this.runs.get(commit)?.map(({ check }) => check);
     const isPrintedTextNeeded = checks?.some((check) => isRefusing(check) || check.kind === "not-judged");
     if (this.isPrintedTextWithheld && isPrintedTextNeeded) throw remoteGaveNoAnswer(commit);
     const outcome =
-      checks === undefined ? this.onChecks(commit) : tellOutcomeOfRanChecks(commit, checks, project.checks);
+      checks === undefined
+        ? this.onChecks(commit)
+        : tellOutcomeOfRanChecks(commit, checks, project.checks, whyNotRunAgain);
     await hearAnsweredLook?.();
     return outcome;
+  }
+
+  private runJobAgain(commit: CommitId, { id, check, timesRun }: ListedJob): void {
+    const { name } = check;
+    this.ranAgain.push(name);
+    const ranNow: RanCheck = check.kind === "ends-well-when-run-again" ? { kind: "ended-well", name } : check;
+    const newRun = this.listNewRun(ranNow, timesRun + 1);
+    const listed = this.runs.get(commit) ?? [];
+    this.runs.set(
+      commit,
+      listed.map((job) => (job.id === id ? newRun : job)),
+    );
   }
 
   private holdQuestionIfAsked(): Promise<void> | undefined {
@@ -225,12 +263,15 @@ export class FakeChecks implements RemoteChecks {
       this.readingsToFail -= 1;
       throw remoteGaveNoAnswer(commit);
     }
+    return this.tellWhatJobsDo(commit, this.judged.includes(commit));
+  }
+
+  private tellWhatJobsDo(commit: CommitId, wasJudged: boolean): JobsOfCommit {
     const told = this.onJobs(commit);
     if (told !== undefined) return told;
     const listed = this.runs.get(commit);
     if (listed === undefined) return NO_JOB_WAITS;
     if (listed.length === 0) return { kind: "not_listed" };
-    const wasJudged = this.judged.includes(commit);
     const jobsThat = (does: "waits" | "runs") =>
       listed.filter(({ check }) => tellWhatJobDoes(check, wasJudged) === does);
     const running = jobsThat("runs").length;

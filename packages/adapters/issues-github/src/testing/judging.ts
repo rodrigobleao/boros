@@ -3,6 +3,11 @@ import { GitHubChecks } from "../checks/checks.ts";
 import type { FakeAnswer } from "./fake-github.ts";
 import { REPOSITORY, type Stage, shopWith } from "./shop.ts";
 
+export type StageOfChecks = {
+  readonly github: Pick<Stage["github"], "url" | "answer" | "asked">;
+  readonly helper: Pick<Stage["helper"], "program">;
+};
+
 /** The commit whose checks these tests ask about, and where GitHub lists every run of them. */
 export const COMMIT = CommitIdSchema.parse("a".repeat(40));
 export const RUNS = `/repos/${REPOSITORY}/commits/${COMMIT}/check-runs?per_page=100&filter=all`;
@@ -88,7 +93,7 @@ export type Said = {
  * paths: a log, a refusal to run a job again.
  */
 export function checksOf(
-  { github, helper }: Stage,
+  { github, helper }: StageOfChecks,
   rounds: readonly Run[][],
   more: Record<string, FakeAnswer> = {},
   said: Said = {},

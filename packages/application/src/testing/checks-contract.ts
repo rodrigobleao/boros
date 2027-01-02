@@ -9,6 +9,7 @@ import { describeJobsOfCommit } from "./checks-jobs-contract.ts";
 import { describeLooksThatAreHeard } from "./checks-looks-contract.ts";
 import { describeChecksThatPrintKeys } from "./checks-print-keys-contract.ts";
 import { describeChecksStartedLate } from "./checks-started-late-contract.ts";
+import { describeStuckJobs } from "./checks-stuck-jobs-contract.ts";
 import { failureOf, type MakeChecks, refusalOf, WHY } from "./checks-under-test.ts";
 import { describeChecksThatTellUnnoticedChanges } from "./checks-unnoticed-changes-contract.ts";
 
@@ -297,4 +298,5 @@ export function describeRemoteChecks(name: string, make: MakeChecks): void {
   describeChecksThatTellUnnoticedChanges(name, make);
   describeJobsOfCommit(name, make);
   describeLooksThatAreHeard(name, make);
+  describeStuckJobs(name, make);
 }
