@@ -20,7 +20,7 @@ describe("the runtimes, by the name that a route gives them", () => {
     const request = routedTo("nobody");
     const runtime = await runtimeFor(request);
 
-    expect(await runtime.start(request, new AbortController().signal)).toEqual({
+    expect(await runtime.start(request, new AbortController().signal, () => {})).toEqual({
       ending: {
         kind: "failed",
         why: "There is no runtime named nobody. The ones that exist are: claude, scripted.",

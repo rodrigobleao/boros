@@ -7,6 +7,8 @@ export type SessionCounts = {
 
 export type SessionRef = SessionCounts & { readonly id: string };
 
+export const NOTHING_CONSUMED: SessionCounts = { totals: NO_USAGE };
+
 const SEPARATOR = "~";
 
 const WHOLE_NUMBER = /^\d+$/;
@@ -23,6 +25,13 @@ export function writeSessionRef({ id, totals, olderTotals }: SessionRef): string
   const groups = olderTotals === undefined ? [totals] : [totals, olderTotals];
   const numbers = groups.flatMap((group) => FIELDS_IN_REFERENCE_ORDER.map((field) => group[field]));
   return [id, ...numbers].join(SEPARATOR);
+}
+
+export function nameSessionWithCounts(
+  id: string | undefined,
+  counts: SessionCounts,
+): { readonly session?: string } {
+  return id === undefined ? {} : { session: writeSessionRef({ ...counts, id }) };
 }
 
 function readTotalsOfGroup(group: readonly string[]): RunUsage | undefined {

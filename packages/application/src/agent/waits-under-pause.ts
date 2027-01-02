@@ -24,6 +24,7 @@ export function giveUpLongWaitsOnPause(app: Application, giveUpIfPaused: GiveUpI
       resume: (run) => waitUnlessPaused(() => runtime.resume(run)),
       start: (request) => waitUnlessPaused(() => runtime.start(request)),
       listLostStarts: (run) => runtime.listLostStarts(run),
+      findKeptSession: (run) => runtime.findKeptSession(run),
     },
     gates: {
       runRound: (request) => waitUnlessPaused(() => gates.runRound(request)),

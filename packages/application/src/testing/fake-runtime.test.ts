@@ -11,6 +11,7 @@ import {
   runRequest,
   type TemporaryFolderFound,
 } from "./runtime-contract.ts";
+import { describeVendorRuntime, type VendorRuns } from "./vendor-runtime-contract.ts";
 
 /** A world whose runtime cannot be started for the runs asked of it under these instructions. */
 const UNOPENED = "Open a runtime that is not there.";
@@ -48,6 +49,14 @@ function worldWithRuntimes(): RuntimeUnderTest {
       await fake.endForNow(work);
       await ended;
     },
+    loseStartThatSaid: async (asked, sessions) => {
+      const lost = new Error("The run ended without a report.");
+      for (const session of sessions.length === 0 ? [undefined] : sessions) {
+        fake.sessionSaidIn = () => session;
+        fake.onRun = () => Promise.reject(lost);
+        await expect(fake.start(asked)).rejects.toThrow(lost);
+      }
+    },
     temporaryFolderFoundThenUsedBy: (run) =>
       found.get(temporaryFolders.folderOf(run)) ?? { path: "", names: ["none was found"] },
     isTemporaryFolderThere: (path) => temporaryFolders.namesIn(path) !== undefined,
@@ -64,6 +73,37 @@ function worldWithRuntimes(): RuntimeUnderTest {
 }
 
 describeAgentRuntime("the world in memory", worldWithRuntimes);
+
+function worldAsRuntimeOfVendor(): VendorRuns {
+  const request = runRequest({ path: "memory://stream-1" });
+  const work: Work = { kind: "run", ref: request.run };
+  const signal = { aborted: false };
+  let world = new FakeWorld();
+  const runIn = (onRun: FakeWorld["onRun"]) => {
+    world = new FakeWorld();
+    world.onRun = onRun;
+    return { runtime: world, request };
+  };
+  const goOnUntilTold = () =>
+    signal.aborted
+      ? ({ kind: "failed", why: "The run was stopped." } as const)
+      : new Promise<FakeEnding>(() => {});
+  return {
+    answered: () => runIn(() => DONE),
+    lasting: () => runIn(goOnUntilTold),
+    order: () => {
+      signal.aborted = false;
+      const abort = () => {
+        signal.aborted = true;
+        if (world.requests.length > 0) void world.stop(work);
+      };
+      return { signal, abort };
+    },
+    idOfSession: (session) => session,
+  };
+}
+
+describeVendorRuntime("the world in memory", worldAsRuntimeOfVendor());
 
 describe("the temporary folder of a run in the world in memory", () => {
   it.each([

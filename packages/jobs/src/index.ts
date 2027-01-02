@@ -24,7 +24,7 @@ export {
   nodeJob,
   runCommand,
 } from "./exec.ts";
-export { foldersIn, stopMarkOf, writeWhole } from "./job-files.ts";
+export { foldersIn, readJson, stopMarkOf, writeWhole } from "./job-files.ts";
 export { foldersOfJobsUnderWay } from "./jobs-under-way.ts";
 export {
   endProcessesLeftByEndedJobs,

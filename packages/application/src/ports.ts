@@ -328,6 +328,7 @@ export interface AgentRuntime extends ReaderOfLostStarts {
   resume(run: EffectRef): Promise<RunReport | undefined>;
   /** Carries out the run in its workspace, and answers when it ends. */
   start(request: RunRequest): Promise<RunReport>;
+  findKeptSession(run: EffectRef): Promise<string | undefined>;
 }
 
 export type GateRequest = {

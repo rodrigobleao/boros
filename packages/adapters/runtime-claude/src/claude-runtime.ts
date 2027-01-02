@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Options, query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
+import type { RunReport, RunRequest, SaySession, VendorRuntime } from "@boros/application";
 import { INTERRUPT_GRACE_MS, RESEARCH_FOLDER_PREFIX } from "./constants.ts";
 import { type ExplainWhyNoCommandStarts, watchFoldersOfRun } from "./folders-of-run.ts";
 import { guideIn } from "./guide.ts";
@@ -81,7 +81,17 @@ type SessionPlace = {
   readonly guide?: string | undefined;
   readonly before?: SessionRef | undefined;
   readonly explainWhyNoCommandStarts?: ExplainWhyNoCommandStarts | undefined;
+  readonly saySession?: SaySession | undefined;
 };
+
+function saySessionWhenItChanges(saySession: SaySession | undefined): (session: string | undefined) => void {
+  let lastSaid: string | undefined;
+  return (session) => {
+    if (session === undefined || session === lastSaid) return;
+    lastSaid = session;
+    saySession?.(session);
+  };
+}
 
 /**
  * A runtime that carries out a run with Claude Code. It runs inside the process of the run, so it
@@ -99,17 +109,21 @@ export class ClaudeRuntime implements VendorRuntime {
     this.now = parts.now ?? Date.now;
   }
 
-  async start(request: RunRequest, stop?: AbortSignal): Promise<RunReport> {
+  async start(request: RunRequest, stop?: AbortSignal, saySession?: SaySession): Promise<RunReport> {
     switch (request.access) {
       case "write":
       case "read":
-        return this.runInWorkspace(request, stop);
+        return this.runInWorkspace(request, stop, saySession);
       case "web":
         return this.researchInEmptyFolder(request, stop);
     }
   }
 
-  private async runInWorkspace(request: RunRequest, stop: AbortSignal | undefined): Promise<RunReport> {
+  private async runInWorkspace(
+    request: RunRequest,
+    stop: AbortSignal | undefined,
+    saySession: SaySession | undefined,
+  ): Promise<RunReport> {
     const workspace = request.workspace.path;
     const before = request.session === undefined ? undefined : readSessionRef(request.session);
     // why: a reviewer takes no instruction from the change it reads, and the guide is part of it; held by "hands no guide to a reviewer: the guide of the folder is part of the change it reads"
@@ -117,6 +131,7 @@ export class ClaudeRuntime implements VendorRuntime {
       workingFolder: workspace,
       guide: request.purpose === "review" ? undefined : guideIn(workspace),
       explainWhyNoCommandStarts: watchFoldersOfRun(request),
+      saySession,
     };
     const report = await this.session(request, { ...place, before }, stop);
     // A session that could not be picked up left nothing. The run starts over in a new one, told everything.
@@ -144,7 +159,7 @@ export class ClaudeRuntime implements VendorRuntime {
   /** One session from its first message to its result. `before` is the session it picks up, if any. */
   private async session(
     request: RunRequest,
-    { before, guide, workingFolder, explainWhyNoCommandStarts }: SessionPlace,
+    { before, guide, workingFolder, explainWhyNoCommandStarts, saySession }: SessionPlace,
     stop: AbortSignal | undefined,
   ): Promise<RunReport> {
     const abort = new AbortController();
@@ -182,9 +197,12 @@ export class ClaudeRuntime implements VendorRuntime {
     if (stop?.aborted) end();
     else stop?.addEventListener("abort", end, { once: true });
 
+    const saySessionIfItChanged = saySessionWhenItChanges(saySession);
     try {
       for await (const message of session) {
-        if (observer.see(message, this.now()) === "ended") break;
+        const turn = observer.see(message, this.now());
+        saySessionIfItChanged(observer.writeSessionAsBeforeRun());
+        if (turn === "ended") break;
         // why: the refusal of a call reaches Claude Code before the order to stop, which may cut the hook short; held by "refuses the call before it tells the session to end"
         if (whyCallRefused !== undefined) end();
       }

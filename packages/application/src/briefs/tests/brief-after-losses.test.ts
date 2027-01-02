@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { GateSpecSchema } from "../../project/project.ts";
 import { type BriefInput, briefOf } from "../brief.ts";
 import { briefOfShortMend } from "../brief-of-short-mend.ts";
-import type { StartAfterLosses } from "../earlier-tries-told.ts";
+import type { StartAfterLosses, WorkInCleanFolder } from "../earlier-tries-told.ts";
 
 const input: BriefInput = {
   intent: "Let readers search the catalogue by author.",
@@ -54,7 +54,7 @@ function toldAfterGuidance(afterLosses: StartAfterLosses, continues?: Partial<Co
 
 describe("the brief of a run that goes on after its job was lost", () => {
   it("says that work is there from a run that was cut short, also when no run of the step came before", () => {
-    expect(toldAfterGuidance(GOES_ON)).toEqual({ told: CUT_SHORT, followUp: undefined });
+    expect(toldAfterGuidance(GOES_ON)).toEqual({ told: CUT_SHORT, followUp: GO_ON });
   });
 
   it("still tells a new agent the refusal, the findings owed and the fault outside that the lost run had to answer", () => {
@@ -90,6 +90,16 @@ describe("the brief of a run that goes on after its job was lost", () => {
       "What was done before was put aside, and the step was started again in a folder as it was before the step.";
     expect(told).toBe(`${LINT_PUT_ASIDE}\n\n${startedAgain}\n\n${CUT_SHORT}`);
     expect(followUp).toBe(GO_ON);
+  });
+
+  it("does not tell the session of a clean start that its work was refused when what was refused was put aside", () => {
+    const followUpFrom = (startedFrom: WorkInCleanFolder, feedback: StepFailure) =>
+      toldAfterGuidance({ kind: "goes_on", startedFrom }, { feedback }).followUp;
+    expect(followUpFrom("none_of_the_step", LINT)).toBe(GO_ON);
+    expect(followUpFrom("none_of_the_step", REVIEW)).toBe(GO_ON);
+    expect(followUpFrom("committed_work", LINT)).toBe(GO_ON);
+    const ofReview = followUpFrom("committed_work", REVIEW);
+    expect(ofReview?.startsWith(`${MAY_NOT_HAVE_HEARD}\n\nA review of your work found`)).toBe(true);
   });
 
   it.each([

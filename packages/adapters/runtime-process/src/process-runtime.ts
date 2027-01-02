@@ -31,6 +31,7 @@ import {
 } from "@boros/jobs";
 import { EffectIdSchema, type StreamId, StreamIdSchema } from "@boros/kernel";
 import { REQUEST_FILE } from "./constants.ts";
+import { findSessionKeptInFolder, forgetSessionKeptInFolder } from "./kept-session.ts";
 import { writeRequestAllAtOnce } from "./run-folder.ts";
 import {
   type FolderOfRun,
@@ -112,6 +113,10 @@ export class ProcessRuntime implements AgentRuntime {
     return (await lostStartsOfFolder(this.folderOfRun(run))).map(readLostStart);
   }
 
+  async findKeptSession(run: EffectRef): Promise<string | undefined> {
+    return findSessionKeptInFolder(this.folderOfRun(run));
+  }
+
   async stop(run: EffectRef): Promise<void> {
     await stopJob(this.folderOfRun(run));
     await removeTemporaryFolderOfEndedRun(this.describeFolder(run));
@@ -167,6 +172,8 @@ export class ProcessRuntime implements AgentRuntime {
   async start(request: RunRequest): Promise<RunReport> {
     const dir = this.folderOfRun(request.run);
     mkdirSync(dir, { recursive: true });
+    // why: a session that kills its run would come back after the clean start that left it out; held by "forgets the session it keeps when it is started with none, also when that start dies before it says one"
+    if (request.session === undefined) forgetSessionKeptInFolder(dir);
     writeRequestAllAtOnce(join(dir, REQUEST_FILE), request);
     await startRunInOwnTemporaryFolder(this.describeFolder(request.run), this.runner(dir));
     const end = await this.waitUntilRunLeftNothing(request.run);

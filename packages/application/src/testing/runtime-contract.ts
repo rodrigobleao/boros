@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type EffectRef, IsolationSchema, RunReportSchema, type RunRequest } from "../agent/run-contract.ts";
 import type { AgentRuntime } from "../ports.ts";
 import { RUN_VERDICT_JSON_SCHEMA } from "../runs/run-answer.ts";
+import { describeKeptSessionsOfRuns, type RuntimeThatKeepsSessions } from "./kept-sessions-contract.ts";
 import { describeLostStartsOfRuns, type RuntimeThatLosesStarts } from "./lost-starts-contract.ts";
 
 const LONGEST_START_OF_WORK_MS = 20_000;
@@ -44,7 +45,9 @@ export type RuntimeWithWaiterHeldUp = {
 
 export type TemporaryFolderFound = { readonly path: string; readonly names: readonly string[] };
 
-export type RuntimeUnderTest = RuntimeThatLosesStarts & {
+type RuntimeThatLosesRuns = RuntimeThatLosesStarts & RuntimeThatKeepsSessions;
+
+export type RuntimeUnderTest = RuntimeThatLosesRuns & {
   readonly runtime: AgentRuntime;
   /** A request that this runtime carries out to a good end, under the given name. */
   readonly request: (id: string) => RunRequest;
@@ -67,6 +70,7 @@ export function describeAgentRuntime(
   make: () => RuntimeUnderTest | Promise<RuntimeUnderTest>,
 ): void {
   describeLostStartsOfRuns(name, make);
+  describeKeptSessionsOfRuns(name, make);
   describe(`${name}, as an agent runtime`, () => {
     it("knows nothing of a run that never started", async () => {
       const { runtime, request } = await make();

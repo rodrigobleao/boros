@@ -57,6 +57,7 @@ export function giveUpLongWaitsOnClosing(app: Application, closing: Closing): Ap
       resume: (run) => closing.waitUntilClosing(() => runtime.resume(run)),
       start: (request) => closing.waitUntilClosing(() => runtime.start(request)),
       listLostStarts: (run) => runtime.listLostStarts(run),
+      findKeptSession: (run) => runtime.findKeptSession(run),
     },
     gates: {
       runRound: (request) => closing.waitUntilClosing(() => gates.runRound(request, isGivenUp)),

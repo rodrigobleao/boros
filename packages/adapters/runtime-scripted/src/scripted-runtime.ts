@@ -8,6 +8,7 @@ import {
   type RunEnding,
   type RunReport,
   type RunRequest,
+  type SaySession,
   type VendorRuntime,
 } from "@boros/application";
 import { InstantSchema, NO_USAGE } from "@boros/kernel";
@@ -213,12 +214,23 @@ async function outcomeOfRequestByPurpose(
   }
 }
 
+function nameSessionOfScript({ access, run, session }: RunRequest): string | undefined {
+  return access === "web" ? undefined : (session ?? `scripted-${run.id}`);
+}
+
 export class ScriptedRuntime implements VendorRuntime {
-  async start(request: RunRequest, stop?: AbortSignal): Promise<RunReport> {
+  async start(request: RunRequest, stop?: AbortSignal, saySession?: SaySession): Promise<RunReport> {
     const startedAt = Date.now();
+    const session = nameSessionOfScript(request);
+    if (session !== undefined) saySession?.(session);
     const { ending, fetched } = await outcomeOfRequestByPurpose(request, stop);
     const model = request.route.model ?? MODEL_WHEN_ROUTE_NAMES_NONE;
     const usage = { ...NO_USAGE, turns: 1, durationMs: Date.now() - startedAt, model };
-    return { ending, usage, ...(fetched === undefined ? {} : { fetched }) };
+    return {
+      ending,
+      usage,
+      ...(session === undefined ? {} : { session }),
+      ...(fetched === undefined ? {} : { fetched }),
+    };
   }
 }

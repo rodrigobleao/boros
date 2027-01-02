@@ -148,11 +148,16 @@ describe("a research run with Claude Code", () => {
 
   it("picks up no session that its request names, is told the whole brief, and its report names none", async () => {
     const { startSession, seen } = researchSessions("answers");
-    const report = await new ClaudeRuntime({ startSession }).start(research);
+    const said: string[] = [];
+    const { signal } = new AbortController();
+    const report = await new ClaudeRuntime({ startSession }).start(research, signal, (each) =>
+      said.push(each),
+    );
 
     expect(seen.options[0]).not.toHaveProperty("resume");
     expect(seen.told).toEqual(["Find how others cache builds."]);
     expect(report).not.toHaveProperty("session");
+    expect(said).toEqual([]);
     expect(report.usage.inputTokens).toBe(1_200);
     expect(report.fetched).toEqual([]);
   });

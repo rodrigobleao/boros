@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunRequest } from "@boros/application";
-import { describeVendorRuntime, runRequest } from "@boros/application/testing";
+import { runRequest } from "@boros/application/testing";
 import { NO_USAGE } from "@boros/kernel";
 import { afterAll, describe, expect, it } from "vitest";
 import { PROPOSALS_VARIABLE, ScriptedRuntime } from "../scripted-runtime.ts";
@@ -21,12 +21,6 @@ function request(actions: unknown, attempt = 1): RunRequest {
 async function endingOfRunWithActions(actions: unknown, attempt = 1) {
   return (await runtime.start(request(actions, attempt))).ending;
 }
-
-describeVendorRuntime("the scripted runtime", {
-  answered: () => ({ runtime, request: request([]) }),
-  lasting: () => ({ runtime, request: request([{ kind: "wait", ms: 60_000 }]) }),
-  order: () => new AbortController(),
-});
 
 describe("the scripted runtime", () => {
   it("ends at once when it is told to stop in the middle of a wait, and does nothing of what came next", async () => {
@@ -261,7 +255,6 @@ describe("the scripted runtime", () => {
     const report = await runtime.start(request([{ kind: "wait", ms: 30 }]));
     expect(report.usage.durationMs).toBeGreaterThanOrEqual(25);
     expect(report.usage.costMicroUsd).toBe(0);
-    expect(report).not.toHaveProperty("session");
   });
 
   it.each(["plan", "interview", "replan", "propose", "diagnose", "review", "implement", "research"] as const)(

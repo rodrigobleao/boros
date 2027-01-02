@@ -217,6 +217,7 @@ function withoutReviewer(app: Application, until: Instant): Application {
     runtime: {
       resume: (run) => app.runtime.resume(run),
       listLostStarts: (run) => app.runtime.listLostStarts(run),
+      findKeptSession: (run) => app.runtime.findKeptSession(run),
       start: (request) =>
         request.purpose === "review" ? Promise.resolve(refusal) : app.runtime.start(request),
     },

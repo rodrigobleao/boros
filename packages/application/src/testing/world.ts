@@ -9,6 +9,7 @@ import {
 } from "@boros/kernel";
 import type { IsWaitGivenUp } from "../agent/closing.ts";
 import type { EffectRef, ReviewVerdict, RunEnding, RunReport, RunRequest } from "../agent/run-contract.ts";
+import type { SaySession } from "../agent/vendor-runtime.ts";
 import { refuseUnheldGateInContainer } from "../gates/gate-request.ts";
 import type { EndingOfRound, GateRunner } from "../gates/gate-runner.ts";
 import type { AnswerToIntegrate, OrderToIntegrate, RoundOwed } from "../merge/way-onto-trunk.ts";
@@ -27,14 +28,14 @@ import type { ProjectConfig } from "../project/project.ts";
 import { answerAsFakeAnalyst } from "./analysis.ts";
 import { FakeCandidates } from "./candidates.ts";
 import { APPROVED, DIAGNOSED, DONE, endingOf, endingOfAnswer, type FakeEnding, ONE_STEP } from "./endings.ts";
-import { FakeNotifier } from "./fake-notifier.ts";
+import { FakeKeeperOfLostRuns } from "./fake-keeper-of-lost-runs.ts";
 import { type OnGate, type OnRound, RememberedGates } from "./gate-rounds.ts";
 import { answerComparisonsInMemory, answerFilesChangedInMemory } from "./memory-approved-comparison.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 import { MemoryTrunkOffers } from "./memory-trunk-offers.ts";
 import { MemoryWorkspaces } from "./memory-workspaces.ts";
 import { leaveOutWork, pickRunsOfStreamFromList } from "./work-listed.ts";
-import { FakeProcessesLeft, RunsInFlight, refuseStoppedWork, textWrittenByRun } from "./work-outside.ts";
+import { RunsInFlight, refuseStoppedWork, textWrittenByRun } from "./work-outside.ts";
 
 /**
  * A world in memory behind the ports that carry out effects. Like the real adapters, every
@@ -46,14 +47,13 @@ import { FakeProcessesLeft, RunsInFlight, refuseStoppedWork, textWrittenByRun } 
  * to commit, and two streams clash only when a test makes them.
  */
 export class FakeWorld
-  extends FakeNotifier
+  extends FakeKeeperOfLostRuns
   implements AgentRuntime, Workspaces, GateRunner, UnderWay, CodeMap
 {
   readonly log: string[] = [];
   /** Every piece of work that was told to stop, and what a boros that died left under way outside. */
   readonly stopped: Work[] = [];
   left: Work[] = [];
-  readonly processesLeft = new FakeProcessesLeft();
   /** Every run and every review that was started, as it was asked for. */
   readonly requests: RunRequest[] = [];
   /** Every round of gates, as it was asked for. */
@@ -183,16 +183,16 @@ export class FakeWorld
   };
   discard: Workspaces["discard"] = async (_, stream) => this.memory.discard(stream);
 
-  listLostStarts = async (run: EffectRef) => this.processesLeft.listLostStarts(run);
   resume = async (run: EffectRef) => (this.remembers ? this.inFlight.findReport(run) : undefined);
 
-  async start(request: RunRequest): Promise<RunReport> {
+  async start(request: RunRequest, _stop?: AbortSignal, saySession?: SaySession): Promise<RunReport> {
     refuseStoppedWork(this.stopped, { kind: "run", ref: request.run });
     this.requests.push(request);
     const flight = this.inFlight.begin(request.run);
+    const session = this.saySessionOfStart(request, saySession);
     try {
       const ending = await Promise.race([this.endingOf(request), flight.ended]);
-      const report = { ending, usage: this.usage, session: `session-of-${request.run.id}` };
+      const report = { ending, usage: this.usage, ...session };
       this.inFlight.keepReport(flight, report);
       return report;
     } finally {

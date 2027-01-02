@@ -10,7 +10,13 @@ import { InstantSchema, MICRO_USD_PER_USD, NO_USAGE, type RunUsage } from "@boro
 import { CommandsTimed } from "./commands-timed.ts";
 import { MS_PER_RESET_UNIT } from "./constants.ts";
 import { FetchesSeen } from "./fetches-seen.ts";
-import { AssistantSchema, InitSchema, RateLimitSchema, type Result, ResultSchema } from "./messages.ts";
+import {
+  AssistantSchema,
+  RateLimitSchema,
+  type Result,
+  ResultSchema,
+  SessionNamedSchema,
+} from "./messages.ts";
 import {
   cannotTakeWork,
   isInvalidRequest,
@@ -23,7 +29,7 @@ import {
 } from "./refusal.ts";
 import { type Refusal, RefusalsMet } from "./refusals-met.ts";
 import { chargeRunOfSession } from "./session-charge.ts";
-import { type SessionRef, writeSessionRef } from "./session-ref.ts";
+import { NOTHING_CONSUMED, nameSessionWithCounts, type SessionRef } from "./session-ref.ts";
 
 /** Money is shown in dollars and cents. */
 const CENT_DIGITS = 2;
@@ -117,8 +123,8 @@ export class RunObserver {
     this.spoke = true;
     this.fetches.followMessageOfSession(message);
     this.commands.followCallsOfMessage(message, atMs);
-    const init = InitSchema.safeParse(message);
-    if (init.success) this.session = init.data.session_id;
+    const named = SessionNamedSchema.safeParse(message);
+    if (named.success) this.session = named.data.session_id;
 
     const limit = RateLimitSchema.safeParse(message);
     const notice = limit.success ? limit.data.rate_limit_info : undefined;
@@ -138,7 +144,6 @@ export class RunObserver {
     if (!result.success) return "going";
     if (this.isAnswerToNoticeLeftQueued(result.data)) return "going";
     this.result = result.data;
-    this.session = result.data.session_id ?? this.session;
     return "ended";
   }
 
@@ -254,7 +259,7 @@ export class RunObserver {
   report(endedAtMs: number): RunReport {
     const { consumed, counts } = this.result
       ? chargeRunOfSession(this.before, totalsOf(this.result))
-      : { consumed: NO_USAGE, counts: this.before ?? { totals: NO_USAGE } };
+      : { consumed: NO_USAGE, counts: this.before ?? NOTHING_CONSUMED };
     const durationMs = Math.max(0, endedAtMs - this.startedAtMs);
     const usage = {
       ...consumed,
@@ -264,9 +269,12 @@ export class RunObserver {
       ...this.markCountsLostWithoutResult(),
       ...(this.modelThatAnswered === undefined ? {} : { model: this.modelThatAnswered }),
     };
-    const session =
-      this.session === undefined ? {} : { session: writeSessionRef({ ...counts, id: this.session }) };
+    const session = nameSessionWithCounts(this.session, counts);
     return this.addFetchesOfWebRun({ ending: this.ending(), usage, ...session });
+  }
+
+  writeSessionAsBeforeRun(): string | undefined {
+    return nameSessionWithCounts(this.session, this.before ?? NOTHING_CONSUMED).session;
   }
 
   private measureCommandsOfSpokenSession(

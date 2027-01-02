@@ -260,17 +260,16 @@ function tellOfEarlierRuns(continues: Continuation | undefined, input: BriefInpu
  * An agent that was cut short already heard the feedback, so it only needs to go on. One that
  * starts clean has no session to go on in: it did not do the work that the feedback speaks of.
  */
-function followUpOf(continues: Continuation, input: BriefInput, owed: string): string | undefined {
-  const { feedback } = continues;
-  if (input.afterLosses) {
-    const refusal = feedback ? feedbackToldToSameAgent(feedback, input) : "";
-    return `${repeatWhatLostRunWasAsked(continues, { refusal, owed })}\n\n${REPORT}`;
-  }
+function followUpOf(continues: Continuation | undefined, input: BriefInput, owed: string) {
+  const { afterLosses } = input;
+  const refusal = continues?.feedback ? feedbackToldToSameAgent(continues.feedback, input) : "";
+  if (afterLosses)
+    return `${repeatWhatLostRunWasAsked(afterLosses, continues ?? {}, { refusal, owed })}\n\n${REPORT}`;
+  if (!continues) return undefined;
   const stop = describeStopToSameAgent(continues);
   if (stop !== undefined) return `${stop}\n\n${REPORT}`;
-  if (continues.clean || !feedback) return undefined;
-  const told = feedbackToldToSameAgent(feedback, input);
-  return [told, owed, REPORT].filter((part) => part.length > 0).join("\n\n");
+  if (continues.clean || !continues.feedback) return undefined;
+  return [refusal, owed, REPORT].filter((part) => part.length > 0).join("\n\n");
 }
 
 function tellRunOfPart(part: PartOfRequest | undefined): string {
@@ -307,6 +306,6 @@ export function briefOf(input: BriefInput): Brief {
   ]
     .filter((part) => part.length > 0)
     .join("\n\n");
-  const followUp = continues ? followUpOf(continues, input, owed) : undefined;
+  const followUp = followUpOf(continues, input, owed);
   return followUp === undefined ? { opening } : { opening, followUp };
 }

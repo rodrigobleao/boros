@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { RunRequestSchema } from "@boros/application";
 import { foldersIn, inspectJob } from "@boros/jobs";
 import { fileAt } from "@boros/workspace-git/testing";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -37,7 +38,7 @@ async function pidOfRunThatWroteIn(runs: string, file: string): Promise<number |
 }
 
 it(
-  "a runner that is killed in the middle of the first run of a step leaves its files to the next start",
+  "a runner that is killed in the middle of the first run of a step leaves its files and its session to the next start",
   async () => {
     const folder = realpathSync(installed.folder);
     const actions = [
@@ -65,6 +66,13 @@ it(
     await carryOutBoros("run");
 
     expect(await fileAt(installed.project.repository, "main", "books.txt")).toBe("a book\na book");
+    const runs = join(folder, "data", "runs", "books");
+    const asked = foldersIn(runs).map((run) =>
+      RunRequestSchema.parse(JSON.parse(readFileSync(join(runs, run, "request.json"), "utf8"))),
+    );
+    const ofTheStep = asked.filter(({ purpose }) => purpose === "implement");
+    expect(ofTheStep.map(({ session }) => session)).toEqual(ofTheStep.map(({ run }) => `scripted-${run.id}`));
+    expect(ofTheStep).toHaveLength(1);
   },
   TIMEOUT_MS,
 );

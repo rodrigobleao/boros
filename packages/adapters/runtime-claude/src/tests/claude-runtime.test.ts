@@ -53,6 +53,7 @@ describeVendorRuntime("the Claude runtime", {
   lasting: () => runThatSays([init]),
   unopened: () => ({ runtime: new ClaudeRuntime({ startSession: sdkWith(NOWHERE) }), request }),
   order: () => new AbortController(),
+  idOfSession: (session) => readSessionRef(session).id,
 });
 
 describe("a run with Claude Code", () => {

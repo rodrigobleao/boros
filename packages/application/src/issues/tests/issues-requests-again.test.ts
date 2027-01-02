@@ -181,6 +181,7 @@ describe("the session that is asked for a shorter request", () => {
     const runtime = {
       resume: world.resume,
       listLostStarts: world.listLostStarts,
+      findKeptSession: world.findKeptSession,
       start: async (request: Parameters<typeof world.start>[0]) => {
         const { session: _session, ...report } = await world.start(request);
         return report;

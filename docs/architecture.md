@@ -2660,6 +2660,8 @@ No event says which notes a run was given: the brief kept in the folder of the r
 
 - The run happens in a process of its own, which goes on if boros dies.
   Its folder keeps what was asked, what it printed and its report.
+  It also keeps, in `session.json`, the last session that the agent said it works in, written whole as soon as it is said, so that a run that is lost leaves it.
+  A session that cannot be written there ends no run: it is said in what the run printed.
 
 - The process of a run is started with `TMPDIR` naming a temporary folder of that run alone, whatever the environment of boros says.
   It is made, named and looked at as the one of a gate that nothing holds, from the path of the folder of the run, so no other run, stream or data folder has it.
@@ -2704,6 +2706,8 @@ The application asks for it at the first, `AgentRuntime`: what starts a run, or 
 One adapter stands behind it, and makes each run a job.
 Inside the process of that job the run is carried out at the second, `VendorRuntime`: by Claude, or by the runtime that follows a script.
 It can be told to stop there, and it remembers nothing.
+It says there which session it works in as soon as it knows, through what the process of the run hands it, and again when that changes: for Claude, at the first message that carries the id.
+A run of research says none, since the folder that its session worked in goes away with it.
 The name that a route gives a runtime becomes an adapter in one file, `packages/cli/src/installation/runtimes.ts`.
 
 Reading how much of a plan is used is behind a port, `Quotas` in `packages/application/src/reports/quota.ts`, which the command line answers from `packages/cli/src/installation/runtimes.ts`.
@@ -2725,8 +2729,12 @@ Plannings, reviews and the other sessions that are lost start again as if they h
   So starts a run whose own process never started too, unless it is asked to go on from one that was cut short, or the losses before it call for a clean start.
 - **It goes on**, when a start of it was lost.
   Its workspace is opened as it was left: not prepared, not replanted and not put on a newer trunk, whether it is the first run of the step or answers a refusal, a clash or a clean start.
+  It picks up the last session that its folder keeps, read by `findKeptSession` of the port `AgentRuntime`, and the one that its effect names when the folder keeps none, which after a clean start is not picked up either.
+  A start that died before it said a session leaves the one of the start before it in place.
+  A folder that an older boros made keeps none, and one whose file holds no session is read as keeping none: the run goes on in the folder that was kept all the same.
 - **It starts clean**, when the last loss makes `LOSSES_IN_ROW_BEFORE_CLEAN_START` of them, or as many again.
-  Its workspace is prepared from the last commit that passed, and no session is picked up, neither by it nor by a start after it until a run leaves a report.
+  Its workspace is prepared from the last commit that passed, and it picks up no session.
+  One that was said before it is picked up by no start after it until a run leaves a report: a run that is started with no session first takes away the one that its folder keeps, so a clean start that dies before it says its own leaves none.
   A run whose work was put on top of the trunk, as after a clash, has that work in no commit of its branch, so preparing would lose it: it is replanted instead, from the commits that the replanting kept.
 
 The losses in a row are those of the runs of the step since the last one that left a report, or since the step was planned again.
@@ -2741,7 +2749,11 @@ The folder of a command keeps the starts that the command itself lost.
 
 `packages/application/src/briefs/earlier-tries-told.ts` holds what the agent is told.
 A new session is told that an earlier run was cut short and that part of the work may be there, or, at a clean start, that what was done was put aside and where the step starts again from; a refusal or findings to answer are told beside it.
-A session that is picked up is told that it was cut short, and again what the lost run was asked, since it may never have heard it.
+A session that is picked up is told that it was cut short, and again what the lost run was asked, since it may never have heard it; after a clean start it is not told a refusal of work that was put aside.
+When the runtime no longer has that session, a new one starts in the folder that was kept and is told as a new one is, and the folder then keeps the new one.
+
+The session is kept with what it had consumed before the start that said it, and not with what that start consumed, which nobody counted.
+So the run that goes on in it is charged what the lost start consumed too, once, as far as the totals of the runtime hold it.
 
 ## What a run may touch
 

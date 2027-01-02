@@ -167,10 +167,12 @@ export function tellNewAgentOfLosses(
 }
 
 export function repeatWhatLostRunWasAsked(
-  { faultOutside, clean }: WhatLostRunAnswers,
+  { startedFrom }: StartAfterLosses,
+  { feedback, faultOutside, clean }: WhatLostRunAnswers,
   { refusal, owed }: Pick<ToldToNewAgent, "refusal" | "owed">,
 ): string {
   const fault = faultOutside === undefined ? "" : describeFaultToSameAgent(faultOutside);
-  const asked = [fault, clean ? "" : refusal, owed].filter((part) => part.length > 0);
+  const isPutAside = clean || (feedback !== undefined && isOfWorkPutAside(feedback, startedFrom));
+  const asked = [fault, isPutAside ? "" : refusal, owed].filter((part) => part.length > 0);
   return (asked.length === 0 ? [GO_ON_FROM_WHAT_IS_HERE] : [LOST_RUN_WAS_ASKED_THIS, ...asked]).join("\n\n");
 }

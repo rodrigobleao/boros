@@ -43,6 +43,10 @@ describeAgentRuntime("a runtime in a process of its own", () => {
       }
       await lost;
     },
+    loseStartThatSaid: async (asked, sessions) => {
+      const instructions = [...sessions.map((session) => `say:${session}`), "die"].join(" ");
+      await expect(runtime.start({ ...asked, instructions })).rejects.toThrow("ended without a report");
+    },
     temporaryFolderFoundThenUsedBy: (run) => readTemporaryFolderFoundBy({ run, workspace: { path } }),
     isTemporaryFolderThere: existsSync,
     waiterHeldUp: {

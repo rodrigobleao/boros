@@ -1,17 +1,28 @@
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { RunReport, RunRequest, VendorRuntime } from "@boros/application";
+import type { RunReport, RunRequest, SaySession, VendorRuntime } from "@boros/application";
 import { InstantSchema, NO_USAGE } from "@boros/kernel";
+import { SESSION_FILE } from "../constants.ts";
 import { runAsJob } from "../run-as-job.ts";
 import { actInTemporaryFolder } from "./temporary-words.ts";
 
 const EXIT_CODE_OF_RUNNER_THAT_EXITS = 7;
 
+const START_OF_WORD_THAT_SAYS_SESSION = "say:";
+
 const SLEEPER = ["-e", "setTimeout(() => {}, 60000)"];
 
-async function behave(word: string, request: RunRequest, stop: AbortSignal): Promise<void> {
+async function behave(
+  word: string,
+  request: RunRequest,
+  stop: AbortSignal,
+  saySession: SaySession,
+): Promise<void> {
+  if (word.startsWith(START_OF_WORD_THAT_SAYS_SESSION))
+    saySession(word.slice(START_OF_WORD_THAT_SAYS_SESSION.length));
+  if (word === "block-session") mkdirSync(join(process.argv.at(-1) ?? "", SESSION_FILE));
   const inWorkspace = (name: string) => join(request.workspace.path, name);
   if (word === "count") appendFileSync(inWorkspace("count.txt"), "x");
   if (word === "child") {
@@ -48,9 +59,9 @@ const REPORT_OF_REFUSED_WORK: RunReport = {
 };
 
 const runtime: VendorRuntime = {
-  async start(request, stop): Promise<RunReport> {
+  async start(request, stop, saySession): Promise<RunReport> {
     if (request.instructions === "unopened") return REPORT_OF_UNSTARTED_PROGRAM;
-    for (const word of request.instructions.split(" ")) await behave(word, request, stop);
+    for (const word of request.instructions.split(" ")) await behave(word, request, stop, saySession);
     if (request.instructions.split(" ").includes("refused")) return REPORT_OF_REFUSED_WORK;
     const usage = { ...NO_USAGE, outputTokens: 7, costMicroUsd: 1_000 };
     const answer = { status: "done", summary: request.instructions };

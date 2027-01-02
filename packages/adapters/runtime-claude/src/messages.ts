@@ -20,11 +20,7 @@ const ModelUsageSchema = z.object({
   cacheCreationInputTokens: count,
 });
 
-export const InitSchema = z.object({
-  type: z.literal("system"),
-  subtype: z.literal("init"),
-  session_id: z.string().min(1),
-});
+export const SessionNamedSchema = z.object({ session_id: z.string().min(1) });
 
 /** A notice about a limit of the plan. `resetsAt` is in seconds. */
 export const RateLimitSchema = z.object({
@@ -54,7 +50,6 @@ export const ResultSchema = z.object({
   type: z.literal("result"),
   subtype: z.string(),
   is_error: z.boolean().catch(false),
-  session_id: z.string().optional(),
   result: z.string().optional(),
   errors: z.array(z.string()).catch([]),
   structured_output: z.unknown().optional(),

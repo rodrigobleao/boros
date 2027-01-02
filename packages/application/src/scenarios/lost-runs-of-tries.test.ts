@@ -132,13 +132,14 @@ describe("a lost run that answers a refusal", () => {
     expect(followUps[4]).toContain(FINDINGS);
   });
 
-  it("picks up no session at the clean start, nor at a start after it", async () => {
+  it("picks up no session at the clean start, and only the one of that start after it", async () => {
     const { world, sessions, openings, models, foundHalfDone } = await carryOut({
       lost: [2, 3, 4, 5],
       world: refuseWhenRunsAre(1),
     });
 
-    expect(sessions.map((session) => session !== undefined)).toEqual([false, true, true, true, false, false]);
+    expect(sessions.map((session) => session !== undefined)).toEqual([false, true, true, true, false, true]);
+    expect(sessions[5]).not.toBe(sessions[1]);
     expect(world.opened).toEqual([prepared, reopened, reopened, reopened, reopened, prepared, reopened]);
     expect(models).toEqual([undefined, "by start 1\n", "by start 1\n", "by start 1\n", undefined, undefined]);
     expect(foundHalfDone[5]).toBe("left by start 5\n");

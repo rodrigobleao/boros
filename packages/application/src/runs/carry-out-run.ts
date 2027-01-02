@@ -133,11 +133,16 @@ async function writeBriefOfRun(
   });
 }
 
-function findSessionToPickUp({ effect, opened }: PreparedRun): Pick<RunRequest, "session"> {
-  const session = effect.continues?.session;
-  // why: after a clean start the session of before knows a folder that was put aside, and may be what the runs die of; held by "picks up no session at the clean start, nor at a start after it"
-  const isSessionOfWorkPutAside = opened.afterLosses?.startedFrom !== undefined;
-  return session === undefined || isSessionOfWorkPutAside ? {} : { session };
+async function findSessionToPickUp(
+  { runtime }: Pick<Application, "runtime">,
+  { stream, id }: PendingEffect,
+  { effect, opened: { afterLosses } }: PreparedRun,
+): Promise<Pick<RunRequest, "session">> {
+  const kept = afterLosses?.kind === "goes_on" ? await runtime.findKeptSession({ stream, id }) : undefined;
+  // why: after a clean start the session of before knows a folder that was put aside, and may be what the runs die of; held by "picks up no session at the clean start, and only the one of that start after it"
+  const isSessionOfWorkPutAside = afterLosses?.startedFrom !== undefined;
+  const session = kept ?? (isSessionOfWorkPutAside ? undefined : effect.continues?.session);
+  return session === undefined ? {} : { session };
 }
 
 async function writeRequestOfRun(
@@ -157,7 +162,7 @@ async function writeRequestOfRun(
     route,
     instructions,
     brief,
-    ...findSessionToPickUp(run),
+    ...(await findSessionToPickUp(app, pending, run)),
     limits: limitsOf(app),
     ...isolationFor(app, project),
     environment: project.environment,

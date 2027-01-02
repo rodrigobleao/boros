@@ -4,6 +4,7 @@ import type { RunEnding, RunReport, RunRequest, VendorRuntime } from "@boros/app
 import { joinJob } from "@boros/jobs";
 import { MS_PER_MINUTE, NO_USAGE } from "@boros/kernel";
 import { REQUEST_FILE, STOP_GRACE_MS } from "./constants.ts";
+import { keepSessionInFolder } from "./kept-session.ts";
 import { readRequest } from "./run-folder.ts";
 
 function endingPastTimeLimit(request: RunRequest): RunEnding {
@@ -42,7 +43,9 @@ export async function runAsJob(
   });
   const overdue = told.then(() => sleep(graceMs, undefined, { ref: false })).then(() => undefined);
   const carried = Promise.resolve()
-    .then(async () => (await pick(request)).start(request, stop))
+    .then(async () =>
+      (await pick(request)).start(request, stop, (session) => keepSessionInFolder(dir, session)),
+    )
     .catch(failedReportOfRuntimeError);
   const report = await Promise.race([carried, overdue]);
   if (job.stopped.aborted) return job.finish(cutShort(ENDING_OF_STOPPED_RUN, report));

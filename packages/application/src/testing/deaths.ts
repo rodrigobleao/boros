@@ -32,6 +32,7 @@ const NOT_COUNTED: ReadonlySet<string> = new Set<Call>([
   // Asks whether a run already started, and waits for one that did. The run goes on by itself.
   "runtime.resume",
   "runtime.listLostStarts",
+  "runtime.findKeptSession",
   // Answers where the workspace of a stream is. A folder that was shelved comes back for it as it
   // was, which the application cannot tell from a folder that never left.
   "workspaces.locate",

@@ -35,7 +35,7 @@ export function briefOfShortMend(input: ShortMendBriefInput): Brief {
     REPORT,
   ];
   const toldAgain = afterLosses
-    ? repeatWhatLostRunWasAsked(continues, { refusal: asked, owed: "" })
+    ? repeatWhatLostRunWasAsked(afterLosses, continues, { refusal: asked, owed: "" })
     : (describeStopToSameAgent(continues) ?? asked);
   return {
     opening: opening.filter((part) => part.length > 0).join("\n\n"),

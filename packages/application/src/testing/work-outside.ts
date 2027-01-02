@@ -14,7 +14,7 @@ type RunInFlight = {
   readonly tellReport: (report: RunReport | undefined) => void;
 };
 
-const nameOfRun = ({ stream, id }: EffectRef) => JSON.stringify([stream, id]);
+export const nameOfRun = ({ stream, id }: EffectRef) => JSON.stringify([stream, id]);
 
 const LINES_OF_A_RUN_FAR_FROM_A_LARGE_CHANGE = 10;
 

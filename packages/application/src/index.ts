@@ -32,7 +32,7 @@ export {
   MAX_FETCHED_TEXT_CHARS,
   MAX_FETCHES,
 } from "./agent/run-fetches.ts";
-export type { VendorRuntime } from "./agent/vendor-runtime.ts";
+export type { SaySession, VendorRuntime } from "./agent/vendor-runtime.ts";
 export type { LeftByWork } from "./agent/work.ts";
 export { GUIDE_FILES } from "./briefs/comment-rule.ts";
 export { describeWhyMendWentWhole } from "./briefs/failures-told.ts";

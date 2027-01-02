@@ -26,6 +26,7 @@ export function totals(input: number, cacheWrite: number, cacheRead: number, out
 type ResultParts = {
   subtype?: string;
   is_error?: boolean;
+  session_id?: string;
   result?: string;
   errors?: string[];
   structured_output?: unknown;
